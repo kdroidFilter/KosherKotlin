@@ -19,7 +19,11 @@ kotlin {
 
 android {
     namespace = "app.android"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.appCompileSdkMinor.get().toInt()
+        }
+    }
 
     defaultConfig {
         applicationId = "app.luach"

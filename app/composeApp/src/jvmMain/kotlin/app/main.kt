@@ -24,7 +24,6 @@ import app.ui.HeroWidget
 import app.ui.LuachIntent
 import app.ui.theme.LuachTheme
 import dev.nucleusframework.application.DecoratedWindow
-import dev.nucleusframework.application.NucleusBackend
 import dev.nucleusframework.application.NucleusWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.autolaunch.AutoLaunch
@@ -45,7 +44,6 @@ import kotlinx.coroutines.flow.mapNotNull
 
 fun main(args: Array<String>) = nucleusApplication(
     args = args,
-    backend = NucleusBackend.Tao,
     // Login-start with only the widget (hiddenFromDock) must not plant a Dock icon.
     dockIconFollowsWindows = true,
 ) {
