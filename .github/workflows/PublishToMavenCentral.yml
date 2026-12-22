@@ -4,14 +4,33 @@ on:
   push:
     tags:
       - '**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish
+        required: true
+      publish:
+        description: Publish it (otherwise only build and check it)
+        type: boolean
+        default: false
 
 jobs:
   publish:
-    runs-on: macos-latest
+    # Kotlin/Native cross-compiles the Apple klibs here: the library has no cinterop
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVENCENTRALUSERNAME }}
+      ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVENCENTRALPASSWORD }}
+      ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNINGINMEMORYKEY }}
+      ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNINGKEYID }}
+      ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNINGPASSWORD }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -19,12 +38,27 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Set up Publish to Maven Central
-        run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache
-        env:
-          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVENCENTRALUSERNAME }}
-          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVENCENTRALPASSWORD }}
-          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNINGINMEMORYKEY }}
-          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNINGKEYID }}
-          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNINGPASSWORD }}
+      # The build reads its version from GITHUB_REF, which is the branch's on a manual run
+      - name: Build every target
+        run: GITHUB_REF="refs/tags/$TAG" ./gradlew :zmanim:publishToMavenLocal --no-configuration-cache
 
+      # A target the host can't build is skipped without failing the build
+      - name: Check that no target is missing
+        run: |
+          version="${TAG#v}"
+          repository="$HOME/.m2/repository/io/github/kdroidfilter"
+          for target in iosarm64 iossimulatorarm64 macosarm64 linuxx64 mingwx64 js wasm-js; do
+            klib="$repository/kosherkotlin-$target/$version/kosherkotlin-$target-$version.klib"
+            test -s "$klib" || { echo "::error::Missing $klib"; exit 1; }
+            ls -l "$klib"
+          done
+          test -s "$repository/kosherkotlin-jvm/$version/kosherkotlin-jvm-$version.jar"
+          test -s "$repository/kosherkotlin-android/$version/kosherkotlin-android-$version.aar"
+          for target in ios_arm64 ios_simulator_arm64 macos_arm64 linux_x64 mingw_x64; do
+            grep -q "\"$target\"" "$repository/kosherkotlin/$version/kosherkotlin-$version.module" ||
+              { echo "::error::$target is not in the root module"; exit 1; }
+          done
+
+      - name: Publish to Maven Central
+        if: github.event_name == 'push' || inputs.publish
+        run: GITHUB_REF="refs/tags/$TAG" ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache
