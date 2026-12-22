@@ -697,6 +697,9 @@ open class JewishDate : Comparable<JewishDate> {
          */
         private const val CHALAKIM_MOLAD_TOHU = 31524
 
+        // The years whose days are counted in Ints: far from their overflow, some 6 million years
+        private const val MAX_INT_YEAR = 1_000_000
+
         /**
          * A short year where both [CHESHVAN] and [KISLEV] are 29 days.
          *
@@ -796,35 +799,28 @@ open class JewishDate : Comparable<JewishDate> {
          * Jewish year. BeHaRaD is 23:11:20 on Sunday night(5 hours 204/1080 chalakim after sunset on Sunday
          * evening).
          */
-        fun getJewishCalendarElapsedDays(year: Int): Int = getJewishCalendarElapsedDays(year.toLong()).toInt()
+        fun getJewishCalendarElapsedDays(year: Int): Int {
+            if (year !in 1..MAX_INT_YEAR) return getJewishCalendarElapsedDays(year.toLong()).toInt()
+            // The same molad as the Long version's, in Ints (a Long is slow in JavaScript): the lunar month of 29 days, 12
+            // hours and 793 chalakim, from BeHaRaD (Monday, 5 hours and 204 chalakim)
+            val cycle = (year - 1) / 19
+            val yearInCycle = (year - 1) % 19
+            val months = 235 * cycle + 12 * yearInCycle + (7 * yearInCycle + 1) / 19
+            val chalakim = 204 + 793 * (months % CHALAKIM_PER_HOUR)
+            val hours = 5 + 12 * months + 793 * (months / CHALAKIM_PER_HOUR) + chalakim / CHALAKIM_PER_HOUR
+            val moladDay = 1 + 29 * months + hours / 24
+            val moladParts = CHALAKIM_PER_HOUR * (hours % 24) + chalakim % CHALAKIM_PER_HOUR
+            return addDechiyos(year, moladDay, moladParts)
+        }
+
         fun getJewishCalendarElapsedDays(year: Long): Long {
+            if (year in 1..MAX_INT_YEAR) return getJewishCalendarElapsedDays(year.toInt()).toLong()
             val chalakimSince = getChalakimSinceMoladTohu(year, HebrewMonth.TISHREI)
             val moladDay = (chalakimSince / CHALAKIM_PER_DAY.toLong()).toInt()
             val moladParts = (chalakimSince - moladDay * CHALAKIM_PER_DAY.toLong()).toInt()
             // delay Rosh Hashana for the 4 dechiyos
             return addDechiyos(year, moladDay.toLong(), moladParts)
         }
-        // private static int getJewishCalendarElapsedDaysOLD(int year) {
-        // // Jewish lunar month = 29 days, 12 hours and 793 chalakim
-        // // Molad Tohu = BeHaRaD - Monday, 5 hours (11 PM) and 204 chalakim
-        // final int chalakimTashTZag = 793; // chalakim in a lunar month
-        // final int chalakimTohuRaD = 204; // chalakim from original molad Tohu BeHaRaD
-        // final int hoursTohuHa = 5; // hours from original molad Tohu BeHaRaD
-        // final int dayTohu = 1; // Monday (0 based)
-        //
-        // int monthsElapsed = (235 * ((year - 1) / 19)) // Months in complete 19 year lunar (Metonic) cycles so far
-        // + (12 * ((year - 1) % 19)) // Regular months in this cycle
-        // + ((7 * ((year - 1) % 19) + 1) / 19); // Leap months this cycle
-        // // start with Molad Tohu BeHaRaD
-        // // start with RaD of BeHaRaD and add TaShTzaG (793) chalakim plus elapsed chalakim
-        // int partsElapsed = chalakimTohuRaD + chalakimTashTZag * (monthsElapsed % 1080);
-        // // start with Ha hours of BeHaRaD, add 12 hour remainder of lunar month add hours elapsed
-        // int hoursElapsed = hoursTohuHa + 12 * monthsElapsed + 793 * (monthsElapsed / 1080) + partsElapsed / 1080;
-        // // start with Monday of BeHaRaD = 1 (0 based), add 29 days of the lunar months elapsed
-        // int conjunctionDay = dayTohu + 29 * monthsElapsed + hoursElapsed / 24;
-        // int conjunctionParts = 1080 * (hoursElapsed % 24) + partsElapsed % 1080;
-        // return addDechiyos(year, conjunctionDay, conjunctionParts);
-        // }
         /**
          * Adds the 4 dechiyos for molad Tishrei. These are:
          *
@@ -843,28 +839,26 @@ open class JewishDate : Comparable<JewishDate> {
          * @param moladParts the molad parts
          * @return the number of elapsed days in the JewishCalendar adjusted for the 4 dechiyos.
          */
-        private fun addDechiyos(year: Int, moladDay: Int, moladParts: Int): Int = addDechiyos(year.toLong(), moladDay.toLong(), moladParts).toInt()
-        private fun addDechiyos(year: Long, moladDay: Long, moladParts: Int): Long {
-            var roshHashanaDay = moladDay // if no dechiyos
-            // delay Rosh Hashana for the dechiyos of the Molad - new moon 1 - Molad Zaken, 2- GaTRaD 3- BeTuTaKFoT
-            if (((moladParts >= 19440) // Dechiya of Molad Zaken - molad is >= midday (18 hours * 1080 chalakim)
-                        || ((((moladDay % 7L) == 2L) // start Dechiya of GaTRaD - Ga = is a Tuesday
-                        && (moladParts >= 9924) // TRaD = 9 hours, 204 parts or later (9 * 1080 + 204)
-                        && !year.isJewishLeapYear)) // of a non-leap year - end Dechiya of GaTRaD
-                        || ((((moladDay % 7L) == 1L) // start Dechiya of BeTuTaKFoT - Be = is on a Monday
-                        && (moladParts >= 16789) // TRaD = 15 hours, 589 parts or later (15 * 1080 + 589)
-                        && (year - 1).isJewishLeapYear)))
-            ) { // in a year following a leap year - end Dechiya of BeTuTaKFoT
-                roshHashanaDay += 1 // Then postpone Rosh HaShanah one day
+        private fun addDechiyos(year: Int, moladDay: Int, moladParts: Int): Int =
+            moladDay + daysPostponed((moladDay % 7), moladParts, year.isJewishLeapYear, (year - 1).isJewishLeapYear)
+
+        private fun addDechiyos(year: Long, moladDay: Long, moladParts: Int): Long =
+            moladDay + daysPostponed((moladDay % 7).toInt(), moladParts, year.isJewishLeapYear, (year - 1).isJewishLeapYear)
+
+        /** The days Rosh Hashana is postponed by, for a molad on [weekday] (0 being Sunday) at [moladParts]. */
+        private fun daysPostponed(weekday: Int, moladParts: Int, leapYear: Boolean, afterLeapYear: Boolean): Int {
+            val byMolad =
+                moladParts >= 19440 || // Molad Zaken - the molad is at midday or later (18 hours * 1080 chalakim)
+                    // GaTRaD - on a Tuesday at 9 hours, 204 parts or later, in a non-leap year
+                    (weekday == 2 && moladParts >= 9924 && !leapYear) ||
+                    // BeTuTaKFoT - on a Monday at 15 hours, 589 parts or later, in the year after a leap year
+                    (weekday == 1 && moladParts >= 16789 && afterLeapYear)
+            val days = if (byMolad) 1 else 0
+            // Lo ADU Rosh - never on a Sunday, a Wednesday or a Friday
+            return when ((weekday + days) % 7) {
+                0, 3, 5 -> days + 1
+                else -> days
             }
-            // start 4th Dechiya - Lo ADU Rosh - Rosh Hashana can't occur on A- sunday, D- Wednesday, U - Friday
-            if ((((roshHashanaDay % 7L) == 0L) // If Rosh HaShanah would occur on Sunday,
-                        || ((roshHashanaDay % 7L) == 3L) // or Wednesday,
-                        || ((roshHashanaDay % 7L) == 5L))
-            ) { // or Friday - end 4th Dechiya - Lo ADU Rosh
-                roshHashanaDay += 1 // Then postpone it one (more) day
-            }
-            return roshHashanaDay
         }
 
         /**
