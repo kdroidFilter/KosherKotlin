@@ -1,6 +1,6 @@
 # Astronomical Calendar (AstronomicalCalendar)
 
-A practical, user-friendly guide to the AstronomicalCalendar class that powers sunrise, sunset, twilight, solar noon, and temporal hour calculations in KosherKotlin. It is multiplatform (JVM/Android/iOS/JS/WASM) and works with the util calculators (NOAACalculator by default, SunTimesCalculator optional).
+A practical, user-friendly guide to the AstronomicalCalendar class that powers sunrise, sunset, twilight, solar noon, and temporal hour calculations in KosherKotlin. It is multiplatform (JVM/Android/iOS/JS/WASM) and works with the util calculators (NOAACalculator by default, SPACalculator or MeeusCalculator for more precision).
 
 If you only need a quick start, jump to Quick start and Common recipes.
 
@@ -38,12 +38,12 @@ API docs: https://kdroidfilter.github.io/KosherKotlin/
 - Degree-based helpers
   - `getSunriseOffsetByDegrees(zenith)` and `getSunsetOffsetByDegrees(zenith)`
   - `getSunriseSolarDipFromOffset(minutes)` and `getSunsetSolarDipFromOffset(minutes)`
-- UTC primitives (minutes from 00:00 UTC)
+- UTC primitives (hours from 00:00 UTC)
   - `getUTCSunrise(zenith)`, `getUTCSeaLevelSunrise(zenith)`
   - `getUTCSunset(zenith)`, `getUTCSeaLevelSunset(zenith)`
 - Utilities
   - `getSunTransit(startOfDay, endOfDay)` and `getTemporalHour(startOfDay, endOfDay)`
-  - `getTimeOffset(time, offsetMillis)` to shift an Instant
+  - `getTimeOffset(time, offset)` to shift an Instant
 
 Constants for common zeniths are provided: `GEOMETRIC_ZENITH = 90.0`, `CIVIL_ZENITH = 96.0`, `NAUTICAL_ZENITH = 102.0`, `ASTRONOMICAL_ZENITH = 108.0`.
 
@@ -52,9 +52,9 @@ Constants for common zeniths are provided: `GEOMETRIC_ZENITH = 90.0`, `CIVIL_ZEN
 
 - Zenith angles: Sunrise/sunset are computed around a geometric zenith of ~90°, with refraction and solar radius adjustment bringing typical civil sunrise/sunset to ~90.833°.
 - Sea-level vs elevation: Use sea-level times when the intended phenomenon is about light levels (e.g., twilight). Elevation-adjusted times apply to visual sunrise/sunset.
-- UTC vs local time: Low-level methods return minutes from 00:00 UTC; high-level properties return Instants. Convert to local with your GeoLocation’s TimeZone.
+- UTC vs local time: Low-level methods return hours from 00:00 UTC; high-level properties return Instants. Convert to local with your GeoLocation’s TimeZone.
 - Antimeridian: For locations crossing the antimeridian, the class internally adjusts the date (`adjustedLocalDate`) to keep calculations consistent.
-- Calculator choice: `astronomicalCalculator` can be swapped. Default is NOAA-based; SunTimes offers a USNO-style model.
+- Calculator choice: `astronomicalCalculator` can be swapped. Default is NOAA-based; `SPACalculator` and `MeeusCalculator` are more precise.
 
 
 ## Quick start
@@ -73,9 +73,9 @@ val geo = io.github.kdroidfilter.kosherkotlin.util.GeoLocation(
 
 val ac = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar(geo)
 
-// For a specific date (time component can be any value)
+// For a specific date
 val date = kotlinx.datetime.LocalDate(2025, 8, 18)
-ac.localDateTime = kotlinx.datetime.LocalDateTime(date, kotlinx.datetime.LocalTime(12, 0))
+ac.localDate = date
 
 val sunrise = ac.sunrise
 val sunset  = ac.sunset
@@ -87,7 +87,7 @@ println("Sunset:  ${sunset?.toLocalDateTime(tz)?.time}")
 - Choose a different calculator:
 
 ```kotlin
-ac.astronomicalCalculator = io.github.kdroidfilter.kosherkotlin.util.SunTimesCalculator()
+ac.astronomicalCalculator = io.github.kdroidfilter.kosherkotlin.util.SPACalculator()
 ```
 
 - Compute civil/nautical/astronomical twilight:
@@ -106,7 +106,7 @@ val endAstro    = ac.endAstronomicalTwilight
 
 Construction and configuration:
 - `AstronomicalCalendar(geoLocation: GeoLocation)` — provide location and time zone
-- `localDateTime: LocalDateTime` — set the date (time component arbitrary)
+- `localDate: LocalDate` — set the date
 - `geoLocation: GeoLocation` — includes latitude, longitude, elevation, and TimeZone
 - `astronomicalCalculator: AstronomicalCalculator` — swap algorithms (NOAA default)
 
@@ -116,23 +116,24 @@ Common retrievals (return Instant?):
 - `beginCivilTwilight`, `endCivilTwilight`
 - `beginNauticalTwilight`, `endNauticalTwilight`
 - `beginAstronomicalTwilight`, `endAstronomicalTwilight`
-- `sunTransit` (solar noon)
-- `temporalHour: Long` — milliseconds; `Long.MIN_VALUE` if not computable
+- `sunTransit` (solar noon), `solarMidnight`
+- `temporalHour: Duration?` — null if not computable
 
 Degree-based and UTC helpers:
 - `getSunriseOffsetByDegrees(zenith: Double): Instant?`
 - `getSunsetOffsetByDegrees(zenith: Double): Instant?`
-- `getUTCSunrise(zenith: Double): Double` (minutes from 00:00 UTC; NaN if not computable)
+- `getUTCSunrise(zenith: Double): Double` (hours from 00:00 UTC; NaN if not computable)
 - `getUTCSeaLevelSunrise(zenith: Double): Double`
 - `getUTCSunset(zenith: Double): Double`
 - `getUTCSeaLevelSunset(zenith: Double): Double`
 
 Derived utilities:
-- `getTemporalHour(startOfDay, endOfDay): Long`
+- `getTemporalHour(startOfDay, endOfDay): Duration?`
 - `getSunTransit(startOfDay, endOfDay): Instant?` — midpoint method
 - `getSunriseSolarDipFromOffset(minutes: Double): Double` — iterative; slow; don’t use in loops
 - `getSunsetSolarDipFromOffset(minutes: Double): Double` — iterative; slow; don’t use in loops
-- `getTimeOffset(time: Instant?, offsetMillis: Long): Instant?`
+- `getTimeOffset(time: Instant?, offset: Duration?): Instant?`
+- `getTimeAtAzimuth90Or270(azimuth: Double): Instant?` — when the sun is due east or west
 
 
 ## Common recipes
@@ -141,27 +142,23 @@ Derived utilities:
 
 ```kotlin
 val chatzos = ac.sunTransit?.toLocalDateTime(tz)
-val shaahMillis = ac.temporalHour
-if (shaahMillis != Long.MIN_VALUE) {
-    val shaah = kotlin.time.Duration.milliseconds(shaahMillis)
-    println("Shaah zmanis: $shaah")
-}
+ac.temporalHour?.let { println("Shaah zmanis: $it") }
 ```
 
 - 16.1° after sunset (approx. 72 min around Jerusalem equinox):
 
 ```kotlin
-val zenith = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.ASTRONOMICAL_ZENITH - 16.1
+val zenith = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.GEOMETRIC_ZENITH + 16.1
 val tzeis = ac.getSunsetOffsetByDegrees(zenith)
 ```
 
-- Convert UTC minutes to local Instant manually (if using UTC primitives):
+- Convert UTC hours to local Instant manually (if using UTC primitives):
 
 ```kotlin
-val utcMinutes = ac.getUTCSunrise(io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.GEOMETRIC_ZENITH)
-if (!utcMinutes.isNaN()) {
+val utcHours = ac.getUTCSunrise(io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.GEOMETRIC_ZENITH)
+if (!utcHours.isNaN()) {
     val midnightUtc = kotlinx.datetime.LocalDateTime(date, kotlinx.datetime.LocalTime(0,0)).toInstant(kotlinx.datetime.TimeZone.UTC)
-    val instant = midnightUtc + kotlin.time.Duration.parse("${utcMinutes}m")
+    val instant = midnightUtc + utcHours.hours // kotlin.time.Duration.Companion.hours
     val local = instant.toLocalDateTime(tz)
 }
 ```
@@ -178,21 +175,21 @@ val dip = ac.getSunriseSolarDipFromOffset(72.0) // degrees below horizon for ~72
 - Always set a real IANA TimeZone in your GeoLocation. High-level properties return Instants that you should convert to local using that zone.
 - Elevation has modest impact on visual sunrise/sunset. Twilight calculations generally use sea-level times (light level phenomenon).
 - Extreme latitudes and certain dates can yield no sunrise/sunset; properties will be null and UTC helpers will return NaN.
-- The class adjusts dates for antimeridian crossings based on `GeoLocation.antimeridianAdjustment` to keep event dating consistent.
-- Choosing calculators: NOAA is accurate and includes solar noon; SunTimes approximates noon as midpoint between sea-level sunrise/sunset.
+- The class adjusts dates for antimeridian crossings based on `GeoLocation.getAntimeridianAdjustment` to keep event dating consistent.
+- Choosing calculators: NOAA is within a few seconds of SPACalculator, and faster. SunTimesCalculator is deprecated: it approximates noon as the midpoint between sea-level sunrise and sunset.
 
 
 ## Edge cases and correctness
 
-- At high latitudes and specific seasons, sunrise or sunset may not occur. Expect `null` (for Instants) or `NaN` (for UTC minutes) and handle gracefully.
-- `temporalHour` returns `Long.MIN_VALUE` when sunrise/sunset are not available.
+- At high latitudes and specific seasons, sunrise or sunset may not occur. Expect `null` (for Instants) or `NaN` (for UTC hours) and handle gracefully.
+- `temporalHour` is null when sunrise/sunset are not available.
 - `getSunriseSolarDipFromOffset` and `getSunsetSolarDipFromOffset` are intentionally slow; avoid calling in loops.
 - Using a non-local time zone for the location can shift results across midnight; the implementation accounts for date transitions where applicable.
 
 
 ## Performance tips
 
-- Reuse the same AstronomicalCalendar and only update `localDateTime` when scanning multiple days.
+- Reuse the same AstronomicalCalendar and only update `localDate` when scanning multiple days.
 - Reuse the chosen `astronomicalCalculator` instead of re-creating it frequently.
 - Convert to local time only once per value (Instant → LocalDateTime) when formatting.
 
@@ -208,5 +205,5 @@ val dip = ac.getSunriseSolarDipFromOffset(72.0) // degrees below horizon for ~72
 ## Where to go next
 
 - Explore the API docs for `io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar` and `io.github.kdroidfilter.kosherkotlin.util.*` calculators.
-- For higher-level halachic zmanim, use `ZmanimCalendar` or `ComplexZmanimCalendar` built on top of AstronomicalCalendar.
+- For higher-level halachic zmanim, use `ZmanimCalendar` or `ComprehensiveZmanimCalendar` built on top of AstronomicalCalendar.
 - See the util guide (zmanim/UTIL.md) and the hebrewcalendar guide (zmanim/HEBREW_CALENDAR.md) for complementary features.

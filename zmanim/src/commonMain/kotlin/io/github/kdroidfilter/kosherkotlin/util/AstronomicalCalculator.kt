@@ -1,326 +1,244 @@
-/*
- * Zmanim Java API
- * Copyright (C) 2004-2023 Eliyahu Hershfeld
- *
- * This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General
- * Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option)
- * any later version.
- *
- * This library is distributed in the hope that it will be useful,but WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public License for more
- * details.
- * You should have received a copy of the GNU Lesser General Public License along with this library; if not, write to
- * the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA,
- * or connect to: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
- */
 package io.github.kdroidfilter.kosherkotlin.util
 
 import kotlinx.datetime.LocalDate
-import io.github.kdroidfilter.kosherkotlin.util.NOAACalculator
+import kotlinx.datetime.number
 import kotlin.math.acos
+import kotlin.time.Instant
 
 /**
  * An abstract class that all sun time calculating classes extend. This allows the algorithm used to be changed at
  * runtime, easily allowing comparison the results of using different algorithms.
- * @todo Consider methods that would allow atmospheric modeling. This can currently be adjusted by [refraction].
  *
- * @author  Eliyahu Hershfeld 2004 - 2023
+ * Every time is in UTC, as a fraction of hours in `[0, 24)`: 5:45 is `5.75`. A sun that never reaches the requested
+ * zenith gives `NaN`.
+ *
+ * @author © Eliyahu Hershfeld 2004 - 2026, for KosherJava
  */
 abstract class AstronomicalCalculator {
+
     /**
-     * Method to get the refraction value to be used when calculating sunrise and sunset. The default value is 34 arc
-     * minutes. The [Errata and Notes for Calendrical Calculations: The Millennium Edition](https://web.archive.org/web/20150915094635/http://emr.cs.iit.edu/home/reingold/calendar-book/second-edition/errata.pdf) by Edward M. Reingold and Nachum Dershowitz
-     * lists the actual average refraction value as 34.478885263888294 or approximately 34' 29". The refraction value as well
-     * as the solarRadius and elevation adjustment are added to the zenith used to calculate sunrise and sunset.
-     *
-     * @return The refraction in arc minutes.
-     */
-    /**
-     * A method to allow overriding the default refraction of the calculator.
-     * @todo At some point in the future, an AtmosphericModel or Refraction object that models the atmosphere of different
-     * locations might be used for increased accuracy.
-     *
-     * @param refraction
-     * The refraction in arc minutes.
-     * @see .getRefraction
-     */
-    /**
-     * The commonly used average solar refraction. Calendrical Calculations lists a more accurate global average of
-     * 34.478885263888294
-     *
-     * @see .getRefraction
+     * The refraction, in degrees, added to the zenith of sunrise and sunset. The default is 34 arc minutes. *Calendrical
+     * Calculations* lists the average as 34.478885263888294 arc minutes.
      */
     var refraction: Double = 34 / 60.0
+        set(value) {
+            field = value
+            clearResultCache()
+        }
+
     /**
-     * Method to get the sun's radius. The default value is 16 arc minutes. The sun's radius as it appears from earth is
-     * almost universally given as 16 arc minutes but in fact it differs by the time of the year. At the [perihelion](https://en.wikipedia.org/wiki/Perihelion) it has an apparent radius of 16.293, while at the
-     * [aphelion](https://en.wikipedia.org/wiki/Aphelion) it has an apparent radius of 15.755. There is little
-     * affect for most location, but at high and low latitudes the difference becomes more apparent. My Calculations for
-     * the difference at the location of the [Royal Observatory, Greenwich](https://www.rmg.co.uk/royal-observatory)
-     * shows only a 4.494 second difference between the perihelion and aphelion radii, but moving into the arctic circle the
-     * difference becomes more noticeable. Tests for Tromso, Norway (latitude 69.672312, longitude 19.049787) show that
-     * on May 17, the rise of the midnight sun, a 2 minute 23 second difference is observed between the perihelion and
-     * aphelion radii using the USNO algorithm, but only 1 minute and 6 seconds difference using the NOAA algorithm.
-     * Areas farther north show an even greater difference. Note that these test are not real valid test cases because
-     * they show the extreme difference on days that are not the perihelion or aphelion, but are shown for illustrative
-     * purposes only.
-     *
-     * @return The sun's radius in arc minutes.
-     */
-    /**
-     * Method to set the sun's radius.
-     *
-     * @param solarRadius
-     * The sun's radius in arc minutes.
-     * @see solarRadius
-     */
-    /**
-     * The commonly used average solar radius in minutes of a degree.
-     *
-     * @see solarRadius
+     * The radius of the sun, in degrees, added to the zenith of sunrise and sunset. The default is 16 arc minutes, but it
+     * is only used once it is set, or once [isUseApparentSolarRadius] is turned off: setting it turns that off.
      */
     var solarRadius: Double = 16 / 60.0
-    /**
-     * A method that returns the earth radius in KM. The value currently defaults to 6356.9 KM if not set.
-     *
-     * @return the earthRadius the earth radius in KM.
-     */
-    /**
-     * A method that allows setting the earth's radius.
-     *
-     * @param earthRadius
-     * the earthRadius to set in KM
-     */
-    /**
-     * The commonly used average earth radius in KM. At this time, this only affects elevation adjustment and not the
-     * sunrise and sunset calculations. The value currently defaults to 6356.9 KM.
-     *
-     * @see .getEarthRadius
-     * @see .setEarthRadius
-     */
-    var earthRadius: Double = 6356.9 // in KM
+        set(value) {
+            require(value >= 0) { "Solar radius must be a non-negative number" }
+            field = value
+            isUseApparentSolarRadius = false
+        }
 
     /**
-     * Returns the name of the algorithm.
-     *
-     * @return the descriptive name of the algorithm.
+     * Whether sunrise and sunset use the [apparent radius of the sun][getApparentSolarRadius] on their day, between
+     * 0.2622° in July and 0.2711° in January, rather than the fixed [solarRadius]. On by default.
      */
+    var isUseApparentSolarRadius: Boolean = true
+        set(value) {
+            field = value
+            clearResultCache()
+        }
+
+    /** The radius of the earth in KM, for the elevation adjustment. The default is the mean radius of the IUGG. */
+    var earthRadius: Double = 6371.0088
+        set(value) {
+            field = value
+            clearResultCache()
+        }
+
+    /**
+     * Whether the times of a day are kept, so that a sunrise shared by a dozen *zmanim* is calculated once. On by default.
+     * The results are the same either way.
+     */
+    var isUseResultCache: Boolean = true
+        set(value) {
+            field = value
+            clearResultCache()
+        }
+
+    /** The descriptive name of the algorithm. */
     abstract val calculatorName: String
-    /**
-     * Setter method for the descriptive name of the calculator. This will typically not have to be set
-     *
-     * @param calculatorName
-     * descriptive name of the algorithm.
-     */
-    /**
-     * A method that calculates UTC sunrise as well as any time based on an angle above or below sunrise. This abstract
-     * method is implemented by the classes that extend this class.
-     *
-     * @param calendar
-     * Used to calculate day of year.
-     * @param geoLocation
-     * The location information used for astronomical calculating sun times.
-     * @param zenith
-     * the azimuth below the vertical zenith of 90 degrees. for sunrise typically the [zenith][.adjustZenith] used for the calculation uses geometric zenith of 90 and [adjusts][.adjustZenith]
-     * this slightly to account for solar refraction and the sun's radius. Another example would be
-     * [com.kosherjava.zmanim.AstronomicalCalendar.getBeginNauticalTwilight] that passes
-     * [com.kosherjava.zmanim.AstronomicalCalendar.NAUTICAL_ZENITH] to this method.
-     * @param adjustForElevation
-     * Should the time be adjusted for elevation
-     * @return The UTC time of sunrise in 24 hour format. 5:45:00 AM will return 5.75.0. If an error was encountered in
-     * the calculation (expected behavior for some locations such as near the poles,
-     * [Double.NaN] will be returned.
-     * @see .getElevationAdjustment
-     */
-    abstract fun getUTCSunrise(
-        LocalDate: LocalDate, geoLocation: GeoLocation, zenith: Double,
-        adjustForElevation: Boolean,
-    ): Double
 
     /**
-     * A method that calculates UTC sunset as well as any time based on an angle above or below sunset. This abstract
-     * method is implemented by the classes that extend this class.
+     * The UTC time at which the center of the sun rises through [zenith] on [date].
      *
-     * @param LocalDate
-     * Used to calculate day of year.
-     * @param geoLocation
-     * The location information used for astronomical calculating sun times.
-     * @param zenith
-     * the azimuth below the vertical zenith of 90. For sunset typically the [zenith][adjustZenith] used for the calculation uses geometric zenith of 90 and [adjusts][.adjustZenith]
-     * this slightly to account for solar refraction and the sun's radius. Another example would be
-     * [com.kosherjava.zmanim.AstronomicalCalendar.getEndNauticalTwilight] that passes
-     * [com.kosherjava.zmanim.AstronomicalCalendar.NAUTICAL_ZENITH] to this method.
-     * @param adjustForElevation
-     * Should the time be adjusted for elevation
-     * @return The UTC time of sunset in 24 hour format. 5:45:00 AM will return 5.75.0. If an error was encountered in
-     * the calculation (expected behavior for some locations such as near the poles,
-     * [Double.NaN] will be returned.
-     * @see .getElevationAdjustment
+     * @param zenith the angle below the vertical. Exactly 90° is sunrise, to which the radius of the sun, the refraction
+     * and the elevation are added. Any other zenith is taken as it is.
+     * @param adjustForElevation whether to account for the [elevation][GeoLocation.sunriseElevation] of the location.
      */
-    abstract fun getUTCSunset(
-        LocalDate: LocalDate, geoLocation: GeoLocation, zenith: Double,
-        adjustForElevation: Boolean,
-    ): Double
+    abstract fun getUTCSunrise(date: LocalDate, geoLocation: GeoLocation, zenith: Double, adjustForElevation: Boolean): Double
 
-    /**
-     * Return [solar noon](https://en.wikipedia.org/wiki/Noon#Solar_noon) (UTC) for the given day at the
-     * given location on earth. The the [com.kosherjava.zmanim.util.NOAACalculator] implementation calculates
-     * true solar noon, while the [com.kosherjava.zmanim.util.SunTimesCalculator] approximates it, calculating
-     * the time as halfway between sunrise and sunset.
-     *
-     * @param date
-     * Used to calculate day of year.
-     * @param geoLocation
-     * The location information used for astronomical calculating sun times.
-     *
-     * @return the time in minutes from zero UTC
-     */
+    /** The UTC time at which the center of the sun sets through [zenith] on [date]. See [getUTCSunrise]. */
+    abstract fun getUTCSunset(date: LocalDate, geoLocation: GeoLocation, zenith: Double, adjustForElevation: Boolean): Double
+
+    /** The UTC time of solar noon, the upper transit of the sun, on [date]. */
     abstract fun getUTCNoon(date: LocalDate, geoLocation: GeoLocation): Double
 
-    /**
-     * Method to return the adjustment to the zenith required to account for the elevation. Since a person at a higher
-     * elevation can see farther below the horizon, the calculation for sunrise / sunset is calculated below the horizon
-     * used at sea level. This is only used for sunrise and sunset and not times before or after it such as
-     * [nautical twilight][com.kosherjava.zmanim.AstronomicalCalendar.getBeginNauticalTwilight] since those
-     * calculations are based on the level of available light at the given dip below the horizon, something that is not
-     * affected by elevation, the adjustment should only made if the zenith == 90 [adjusted][.adjustZenith]
-     * for refraction and solar radius. The algorithm used is
-     *
-     * <pre>
-     * elevationAdjustment = Math.toDegrees(Math.acos(earthRadiusInMeters / (earthRadiusInMeters + elevationMeters)));
-    </pre> *
-     *
-     * The source of this algorithm is [Calendrical Calculations](http://www.calendarists.com) by Edward M.
-     * Reingold and Nachum Dershowitz. An alternate algorithm that produces an almost identical (but not accurate)
-     * result found in Ma'aglay Tzedek by Moishe Kosower and other sources is:
-     *
-     * <pre>
-     * elevationAdjustment = 0.0347 * Math.sqrt(elevationMeters);
-    </pre> *
-     *
-     * @param elevation
-     * elevation in Meters.
-     * @return the adjusted zenith
-     */
-    fun getElevationAdjustment(elevation: Double): Double =
-        toDegrees(
-            acos(
-                earthRadius /
-                        (earthRadius + (elevation / 1000))
-            )
-        )
+    /** The UTC time of solar midnight, the lower transit of the sun, at the end of [date]. */
+    abstract fun getUTCMidnight(date: LocalDate, geoLocation: GeoLocation): Double
 
     /**
-     * Adjusts the zenith of astronomical sunrise and sunset to account for solar refraction, solar radius and
-     * elevation. The value for Sun's zenith and true rise/set Zenith (used in this class and subclasses) is the angle
-     * that the center of the Sun makes to a line perpendicular to the Earth's surface. If the Sun were a point and the
-     * Earth were without an atmosphere, true sunset and sunrise would correspond to a 90 zenith. Because the Sun
-     * is not a point, and because the atmosphere refracts light, this 90 zenith does not, in fact, correspond to
-     * true sunset or sunrise, instead the center of the Sun's disk must lie just below the horizon for the upper edge
-     * to be obscured. This means that a zenith of just above 90 must be used. The Sun subtends an angle of 16
-     * minutes of arc (this can be changed via the [.setSolarRadius] method , and atmospheric refraction
-     * accounts for 34 minutes or so (this can be changed via the [.setRefraction] method), giving a total
-     * of 50 arcminutes. The total value for ZENITH is 90+(5/6) or 90.8333333 for true sunrise/sunset. Since a
-     * person at an elevation can see blow the horizon of a person at sea level, this will also adjust the zenith to
-     * account for elevation if available. Note that this will only adjust the value if the zenith is exactly 90 degrees.
-     * For values below and above this no correction is done. As an example, astronomical twilight is when the sun is
-     * 18 below the horizon or [108˚][com.kosherjava.zmanim.AstronomicalCalendar.ASTRONOMICAL_ZENITH]. This is traditionally calculated with none of the above mentioned adjustments. The same goes
-     * for various *tzais* and *alos* times such as the
-     * [16.1˚][com.kosherjava.zmanim.ZmanimCalendarZENITH_16_POINT_1] dip used in
-     * [com.kosherjava.zmanim.ComplexZmanimCalendar.getAlos16Point1Degrees].
+     * The UTC time at which the sun is at [azimuth] on [date], `NaN` if it never is.
      *
-     * @param zenith
-     * the azimuth below the vertical zenith of 90. For sunset typically the [zenith][.adjustZenith] used for the calculation uses geometric zenith of 90 and [adjusts][.adjustZenith]
-     * this slightly to account for solar refraction and the sun's radius. Another example would be
-     * [com.kosherjava.zmanim.AstronomicalCalendar.getEndNauticalTwilight] that passes
-     * [com.kosherjava.zmanim.AstronomicalCalendar.NAUTICAL_ZENITH] to this method.
-     * @param elevation
-     * elevation in Meters.
-     * @return The zenith adjusted to include the [sun&#39;s radius][solarRadius], [refraction][.getRefraction] and [elevation][.getElevationAdjustment] adjustment. This will only be adjusted for
-     * sunrise and sunset (if the zenith == 90)
-     * @see .getElevationAdjustment
+     * @param azimuth 90° (due east) or 270° (due west).
+     * @throws IllegalArgumentException for any other azimuth.
      */
-    fun adjustZenith(zenith: Double, elevation: Double): Double = zenith
-        .takeUnless { it == GEOMETRIC_ZENITH } ?: // only adjust if it is exactly sunrise or sunset
-    (zenith + (solarRadius + refraction + getElevationAdjustment(elevation)))
+    abstract fun getTimeAtAzimuth(date: LocalDate, geoLocation: GeoLocation, azimuth: Double): Double
 
+    /** The elevation of the sun above the horizon at [instant], in degrees, corrected for refraction. */
+    abstract fun getSolarElevation(instant: Instant, geoLocation: GeoLocation): Double
 
-    /**
-     * The zenith of the apparent horizon of sunrise ([isSunrise]) or sunset on [date]: where the sun's center is when
-     * its upper limb touches the horizon. This is what [adjustZenith] adds to the geometric zenith, and what
-     * [AstronomicalCalendar.getSunriseOffsetByDegreesBelowHorizon][io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.getSunriseOffsetByDegreesBelowHorizon]
-     * measures from. The default is the fixed 90° + [solarRadius] + [refraction], plus the
-     * [elevation adjustment][getElevationAdjustment] if [adjustForElevation]; calculators with a finer model of the
-     * horizon override it.
-     */
-    open fun horizonZenith(date: LocalDate, geoLocation: GeoLocation, isSunrise: Boolean, adjustForElevation: Boolean): Double =
-        GEOMETRIC_ZENITH + solarRadius + refraction +
-            if (adjustForElevation) getElevationAdjustment(geoLocation.elevation) else 0.0
+    /** The azimuth of the sun at [instant], in degrees from the north, eastward. */
+    abstract fun getSolarAzimuth(instant: Instant, geoLocation: GeoLocation): Double
 
-    /**
-     * Solar midnight (UTC, 24-hour format like [getUTCNoon]) following the solar noon of [date], or [Double.NaN] to
-     * let the calendar take it as halfway between two solar noons, which is the default.
-     */
-    open fun getUTCMidnight(date: LocalDate, geoLocation: GeoLocation): Double = Double.NaN
-
+    /** A calculator of the same class with the same settings. */
     abstract fun copy(): AstronomicalCalculator
 
+    /** Copies the settings of this class to [other], for the implementations of [copy]. */
+    protected fun <T : AstronomicalCalculator> copySettingsTo(other: T): T {
+        other.refraction = refraction
+        other.solarRadius = solarRadius
+        other.isUseApparentSolarRadius = isUseApparentSolarRadius
+        other.earthRadius = earthRadius
+        other.isUseResultCache = isUseResultCache
+        return other
+    }
+
+    /** The degrees by which the horizon drops for an observer at [elevation] meters. */
+    fun getElevationAdjustment(elevation: Double): Double =
+        toDegrees(acos(earthRadius / (earthRadius + (elevation / 1000))))
+
+    /**
+     * The [zenith] to calculate for: exactly 90° is sunrise or sunset, to which the radius of the sun on [date], the
+     * [refraction] and the [elevation adjustment][getElevationAdjustment] are added. Any other zenith is unchanged.
+     */
+    protected fun adjustZenith(zenith: Double, elevation: Double, date: LocalDate): Double =
+        if (zenith == GEOMETRIC_ZENITH) horizonZenith(date, elevation) else zenith
+
+    /**
+     * The zenith of the apparent horizon on [date], seen from [elevation] meters: where the center of the sun is when its
+     * upper limb touches the horizon.
+     */
+    fun horizonZenith(date: LocalDate, elevation: Double = 0.0): Double {
+        val radius = if (isUseApparentSolarRadius) getApparentSolarRadius(date) else solarRadius
+        return GEOMETRIC_ZENITH + (radius + refraction + getElevationAdjustment(elevation))
+    }
+
+    /**
+     * The apparent radius of the sun on [date], in degrees. It depends on the distance of the earth, and hardly varies
+     * from one year to the next: the values are those of 2050.
+     */
+    fun getApparentSolarRadius(date: LocalDate): Double {
+        val month = date.month.number
+        val day = if (month == 2 && date.day == 29) 28 else date.day
+        return SOLAR_RADIUS_BY_DAY_OF_YEAR[DAYS_BEFORE_MONTH[month - 1] + day - 1]
+    }
+
+    /**
+     * Whether the results depend on nothing but the arguments and the settings that call [clearResultCache], and may be
+     * cached. A calculator of your own has to say so.
+     */
+    protected open val isResultCacheable: Boolean get() = false
+
+    // Each cache is replaced as a whole, and each of its slots holds an immutable result: a race between two threads
+    // costs a calculation, never a wrong time, and there is no lock to take.
+    private var resultCaches: Array<ResultCache> = emptyArray()
+
+    /** Forgets the cached results. To be called by a subclass when a setting of its own changes. */
+    protected fun clearResultCache() {
+        resultCaches = emptyArray()
+    }
+
+    /** [getUTCSunrise], through the cache. */
+    fun getCachedUTCSunrise(date: LocalDate, geoLocation: GeoLocation, zenith: Double, adjustForElevation: Boolean): Double =
+        cached(date, geoLocation, zenith, if (adjustForElevation) 0 else 1) {
+            getUTCSunrise(date, geoLocation, zenith, adjustForElevation)
+        }
+
+    /** [getUTCSunset], through the cache. */
+    fun getCachedUTCSunset(date: LocalDate, geoLocation: GeoLocation, zenith: Double, adjustForElevation: Boolean): Double =
+        cached(date, geoLocation, zenith, if (adjustForElevation) 2 else 3) {
+            getUTCSunset(date, geoLocation, zenith, adjustForElevation)
+        }
+
+    /** [getUTCNoon], through the cache. */
+    fun getCachedUTCNoon(date: LocalDate, geoLocation: GeoLocation): Double =
+        cached(date, geoLocation, 0.0, 4) { getUTCNoon(date, geoLocation) }
+
+    /** [getUTCMidnight], through the cache. */
+    fun getCachedUTCMidnight(date: LocalDate, geoLocation: GeoLocation): Double =
+        cached(date, geoLocation, 0.0, 5) { getUTCMidnight(date, geoLocation) }
+
+    private inline fun cached(date: LocalDate, geoLocation: GeoLocation, zenith: Double, event: Int, calculate: () -> Double): Double {
+        if (!isUseResultCache || !isResultCacheable) return calculate()
+        val results = resultCacheOf(date, geoLocation).results
+        val slot = ((zenith * 100).toInt() * 6 + event) and (RESULT_CACHE_SLOTS - 1)
+        val result = results[slot]
+        if (result != null && result.zenith == zenith && result.event == event) return result.time
+        val time = calculate()
+        results[slot] = CachedResult(zenith, event, time)
+        return time
+    }
+
+    private fun resultCacheOf(date: LocalDate, geoLocation: GeoLocation): ResultCache {
+        val caches = resultCaches
+        for (cache in caches) if (cache.matches(date, geoLocation)) return cache
+        val cache = ResultCache(date, geoLocation)
+        resultCaches = Array(minOf(caches.size + 1, RESULT_CACHE_DAYS)) { if (it == 0) cache else caches[it - 1] }
+        return cache
+    }
+
+    private class CachedResult(val zenith: Double, val event: Int, val time: Double)
+
+    /** The results of one day at one location, whose values are copied because a [GeoLocation] is mutable. */
+    private class ResultCache(private val date: LocalDate, geoLocation: GeoLocation) {
+        private val latitude = geoLocation.latitude
+        private val longitude = geoLocation.longitude
+        private val elevation = geoLocation.elevation
+        private val horizonAtSunrise = geoLocation.horizonElevationAtSunrise
+        private val horizonAtSunset = geoLocation.horizonElevationAtSunset
+        val results = arrayOfNulls<CachedResult>(RESULT_CACHE_SLOTS)
+
+        fun matches(date: LocalDate, geoLocation: GeoLocation): Boolean =
+            latitude == geoLocation.latitude && longitude == geoLocation.longitude &&
+                (this.date === date || this.date == date) &&
+                elevation == geoLocation.elevation &&
+                horizonAtSunrise == geoLocation.horizonElevationAtSunrise &&
+                horizonAtSunset == geoLocation.horizonElevationAtSunset
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is AstronomicalCalculator || this::class != other::class) return false
+        return earthRadius == other.earthRadius && refraction == other.refraction && solarRadius == other.solarRadius &&
+            isUseApparentSolarRadius == other.isUseApparentSolarRadius
+    }
+
+    override fun hashCode(): Int {
+        var result = earthRadius.hashCode()
+        result = 31 * result + refraction.hashCode()
+        result = 31 * result + solarRadius.hashCode()
+        return 31 * result + isUseApparentSolarRadius.hashCode()
+    }
+
     companion object {
+        /** The days kept by the cache: a day, the next one for *chatzos halayla*, and one to go back to. */
+        private const val RESULT_CACHE_DAYS = 3
 
-        //Taken from java.lang.Math:
+        /** A power of two, several times the sixty or so times that all the *zmanim* of a day need. */
+        private const val RESULT_CACHE_SLOTS = 256
 
-        /**
-         * Constant by which to multiply an angular value in degrees to obtain an
-         * angular value in radians.
-         */
-        const val DEGREES_TO_RADIANS = 0.017453292519943295
+        private val DAYS_BEFORE_MONTH = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
 
-        /**
-         * Constant by which to multiply an angular value in radians to obtain an
-         * angular value in degrees.
-         */
-        const val RADIANS_TO_DEGREES = 57.29577951308232
-
-        /**
-         * Converts an angle measured in radians to an approximately
-         * equivalent angle measured in degrees.  The conversion from
-         * radians to degrees is generally inexact; users should
-         * *not* expect `cos(toRadians(90.0))` to exactly
-         * equal `0.0`.
-         *
-         * @param   angrad   an angle, in radians
-         * @return  the measurement of the angle `angrad`
-         * in degrees.
-         * @since   1.2
-         */
-        fun toDegrees(angrad: Double): Double = angrad * RADIANS_TO_DEGREES
-//        fun Double.toDegrees() = toDegrees(this)
-
-        /**
-         * Converts an angle measured in degrees to an approximately
-         * equivalent angle measured in radians.  The conversion from
-         * degrees to radians is generally inexact.
-         *
-         * @param   angdeg   an angle, in degrees
-         * @return  the measurement of the angle `angdeg`
-         * in radians.
-         * @since   1.2
-         */
-        fun toRadians(angdeg: Double): Double = angdeg * DEGREES_TO_RADIANS
-//        fun Double.toRadians() = toRadians(this)
-
-        /**
-         * The zenith of astronomical sunrise and sunset. The sun is 90 from the vertical 0
-         */
-        private const val GEOMETRIC_ZENITH: Double = 90.0
-
-        /**
-         * Returns the default class for calculating sunrise and sunset. This is currently the [NOAACalculator],
-         * but this may change.
-         *
-         * @return AstronomicalCalculator the default class for calculating sunrise and sunset. In the current
-         * implementation the default calculator returned is the [NOAACalculator].
-         */
+        /** A new calculator of the default class, the [NOAACalculator]. */
         val default: AstronomicalCalculator
             get() = NOAACalculator()
     }

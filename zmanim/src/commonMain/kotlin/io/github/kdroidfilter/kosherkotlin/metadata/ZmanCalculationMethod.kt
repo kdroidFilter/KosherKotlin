@@ -1,6 +1,6 @@
 package io.github.kdroidfilter.kosherkotlin.metadata
 
-import io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar
+import io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar
 import io.github.kdroidfilter.kosherkotlin.ZmanDescriptionFormatter
 import kotlin.math.absoluteValue
 import kotlin.time.Duration
@@ -8,7 +8,7 @@ import kotlin.time.Duration.Companion.minutes
 
 /**
  * An instance of this class represents a description for how a zman is calculated. The description may rely on other
- * information provided in the [ZmanDefinition] (e.g. whether the calculation changes depending on the [ComplexZmanimCalendar.isUseElevation] setting).
+ * information provided in the [ZmanDefinition] (e.g. whether the calculation changes depending on the [ComprehensiveZmanimCalendar.isUseElevation] setting).
  *
  * *Why are there so many ways to calculate a zman?*
  * The length of a shaah zmanis (halachic/solar hour) is calculated based on the length of the day.
@@ -20,7 +20,7 @@ import kotlin.time.Duration.Companion.minutes
  *
  * Sunrise is an astronomical phenomenon, not subject to varying opinions (save for whether to adjust for elevation).
  * Dusk is often calculated as the inverse of dawn (i.e. after sunrise, and below the western geometric horizon),
- * though some opinions place it orthogonally to their definiition of dawn (e.g. [ZmanAuthority.AteretTorah] in [ComplexZmanimCalendar.shaahZmanisAteretTorah]).
+ * though some opinions place it orthogonally to their definiition of dawn (e.g. [ZmanAuthority.AteretTorah] in [ComprehensiveZmanimCalendar.shaahZmanisAteretTorah]).
  * The number of fixed minutes for sunrise/sunset is determined by the time it takes to walk the distance of a [*mil*][https://en.wikipedia.org/wiki/Biblical_mile].
  * Some interpret those fixed minutes (let M = minutes) as measured by the position of the sun in degrees relative to
  * the eastern geometric horizon M minutes before sunrise in Jerusalem [around the equinox / equilux](https://kosherjava.com/2022/01/12/equinox-vs-equilux-zmanim-calculations/).
@@ -117,7 +117,7 @@ sealed interface ZmanCalculationMethod {
     }
 
     /**
-     * @see ComplexZmanimCalendar.fixedLocalChatzos
+     * @see ComprehensiveZmanimCalendar.fixedLocalChatzos
      * */
     object FixedLocalChatzos : ZmanCalculationMethod {
 
@@ -136,7 +136,7 @@ sealed interface ZmanCalculationMethod {
              * A mil takes 18 minutes to walk
              *
              *
-             * @see ZmanAuthority.RAAVAN (disputed - see [ComplexZmanimCalendar.alos60])
+             * @see ZmanAuthority.RAAVAN (disputed - see [ComprehensiveZmanimCalendar.alos60])
              * */
             val _72 = ZmaniyosDuration(72.minutes)
             val _90 = ZmaniyosDuration(90.minutes)
@@ -179,13 +179,13 @@ sealed interface ZmanCalculationMethod {
             val _3_8 = Degrees(3.8F)
 
             /**
-             * @see ComplexZmanimCalendar.tzaisGeonim7Point083Degrees
+             * @see ComprehensiveZmanimCalendar.tzaisGeonim7Point083Degrees
              * */
             val _7_083 = Degrees(7.083F)
 
             /**
              * 35/36 minutes as measured in degrees
-             * @see [ComplexZmanimCalendar.misheyakir7Point65Degrees] for sources
+             * @see [ComprehensiveZmanimCalendar.misheyakir7Point65Degrees] for sources
              * */
             val _7_65 = Degrees(7.65F)
 
@@ -196,7 +196,7 @@ sealed interface ZmanCalculationMethod {
 
             /**
              * 45 minutes as measured in degrees
-             * @see [ComplexZmanimCalendar.misheyakir9Point5Degrees] for sources
+             * @see [ComprehensiveZmanimCalendar.misheyakir9Point5Degrees] for sources
              * */
             val _9_5 = Degrees(9.5F)
 
@@ -273,7 +273,7 @@ sealed interface ZmanCalculationMethod {
         /**
          * Ateret torah (which defaults to 40 minutes)
          * */
-        data class AteretTorah(val minutes: Double = ComplexZmanimCalendar.ATERET_TORAH_DEFAULT_OFFSET) :
+        data class AteretTorah(val minutes: Double = ComprehensiveZmanimCalendar.ATERET_TORAH_DEFAULT_OFFSET) :
             ZmanCalculationMethod {
             override fun shortDescription(): String = ZmanDescriptionFormatter.shortDescriptionAteretTorah(minutes)
             override fun valueToString(): String = ZmanAuthority.Strings.ATERET_TORAH
@@ -294,7 +294,7 @@ sealed interface ZmanCalculationMethod {
 
             /**
              * A mil takes 18 minutes to walk; 4 mil * 18 minutes/mil = 72 minutes
-             * @see ZmanAuthority.RAAVAN (disputed - see [ComplexZmanimCalendar.alos60])
+             * @see ZmanAuthority.RAAVAN (disputed - see [ComprehensiveZmanimCalendar.alos60])
              * */
             val _72 = FixedDuration(72.minutes)
 
@@ -325,8 +325,8 @@ sealed interface ZmanCalculationMethod {
     /**
      * - The [GR"A][ZmanAuthority.GRA] holds that the day starts at [sunrise][ZmanType.HANAITZ] and ends at [sunset][ZmanType.SHKIAH].
      * - The [MG"A][ZmanAuthority.MGA] holds that the day starts at [dawn][ZmanType.ALOS] and ends at [dusk][ZmanType.TZAIS].
-     * - The [Raze"h/Menorah HaTehorah][ZmanAuthority.RAZEH] holds that the day starts at [*alos* 16.1˚][ComplexZmanimCalendar.alos16Point1Degrees] and ends at
-     * [sea level sunset][ComplexZmanimCalendar.seaLevelSunset]
+     * - The [Raze"h/Menorah HaTehorah][ZmanAuthority.RAZEH] holds that the day starts at [*alos* 16.1˚][ComprehensiveZmanimCalendar.alos16Point1Degrees] and ends at
+     * [sea level sunset][ComprehensiveZmanimCalendar.seaLevelSunset]
      * */
     data class DayDefinition(
         val dayStart: ZmanDefinition,
@@ -375,7 +375,7 @@ sealed interface ZmanCalculationMethod {
                     endMethod,
                 )
             )
-            fun dawn72ZmanisToDuskAteretTorah(offset: Double = ComplexZmanimCalendar.ATERET_TORAH_DEFAULT_OFFSET) =
+            fun dawn72ZmanisToDuskAteretTorah(offset: Double = ComprehensiveZmanimCalendar.ATERET_TORAH_DEFAULT_OFFSET) =
                 DayDefinition(
                     ZmanDefinition(
                         ZmanType.ALOS,
@@ -430,7 +430,7 @@ sealed interface ZmanCalculationMethod {
                 )
             )
             /**
-             * @see ComplexZmanimCalendar.sofZmanShmaAlos16Point1ToTzaisGeonim7Point083Degrees
+             * @see ComprehensiveZmanimCalendar.sofZmanShmaAlos16Point1ToTzaisGeonim7Point083Degrees
              * day starts at [*alos* 16.1˚][alos16Point1Degrees] and ends at
              * [*tzais* 7.083˚][tzaisGeonim7Point083Degrees]
              * */

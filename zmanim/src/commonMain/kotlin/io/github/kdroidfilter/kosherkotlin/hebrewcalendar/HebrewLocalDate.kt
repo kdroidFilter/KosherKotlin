@@ -2,6 +2,7 @@ package io.github.kdroidfilter.kosherkotlin.hebrewcalendar
 
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishDate.Companion.daysInJewishYear
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishDate.Companion.isJewishLeapYear
+import io.github.kdroidfilter.kosherkotlin.util.toEpochDay
 import kotlinx.datetime.*
 
 /**
@@ -123,7 +124,7 @@ data class HebrewLocalDate(
      */
     fun toLocalDateGregorian(): LocalDate {
         require(this >= STARTING_DATE_HEBREW) { "Target date ($this) must be after $STARTING_DATE_HEBREW ($STARTING_DATE_GREGORIAN). This requirement will hopefully be removed in a future release." }
-        return LocalDate.fromEpochDays(toJewishEpochDays() - UNIX_EPOCH)
+        return LocalDate.fromEpochDays(toJewishEpochDays() - ABS_DATE_OF_EPOCH_DAY_0)
     }
 
     companion object {
@@ -138,7 +139,7 @@ data class HebrewLocalDate(
          */
         fun LocalDate.toHebrewDate(): HebrewLocalDate {
             require(this >= STARTING_DATE_GREGORIAN) { "Target date ($this) must be after $STARTING_DATE_GREGORIAN ($STARTING_DATE_HEBREW). This requirement will hopefully be removed in a future release." }
-            return ofElapsedDays((toEpochDays() + UNIX_EPOCH - JEWISH_EPOCH).toInt())
+            return ofElapsedDays(toEpochDay() + ABS_DATE_OF_EPOCH_DAY_0 - JEWISH_EPOCH)
         }
 
         /**
@@ -148,17 +149,7 @@ data class HebrewLocalDate(
          */
         private fun ofElapsedDays(day: Int): HebrewLocalDate {
             require(day > JewishDate.getJewishCalendarElapsedDays(1)) { "Dates before the inception of the Hebrew calendar are not supported" }
-            // A year is 365.2468 days on average: the estimate is the year or the one before
-            var year = (day / AVERAGE_YEAR).toInt().coerceAtLeast(1)
-            while (JewishDate.getJewishCalendarElapsedDays(year + 1) < day) year++
-            var dayOfMonth = day - JewishDate.getJewishCalendarElapsedDays(year)
-            var month = HebrewMonth.TISHREI
-            while (true) {
-                val daysInMonth = JewishDate.getDaysInJewishMonth(month, year)
-                if (dayOfMonth <= daysInMonth) return HebrewLocalDate(year, month, dayOfMonth)
-                dayOfMonth -= daysInMonth
-                month = checkNotNull(month.getNextMonthInYear(year.toLong())) { "Day $day is after the end of the year $year" }
-            }
+            return hebrewDateOf(day) { year, month, dayOfMonth -> HebrewLocalDate(year, month, dayOfMonth) }
         }
 
         fun getNumDaysInHebrewYear(year: Long): Int = year.daysInJewishYear
@@ -170,23 +161,16 @@ data class HebrewLocalDate(
          */
         const val JEWISH_EPOCH = -1_373_429
 
-        /** January 1, 1970, the day 0 of [LocalDate.toEpochDays], in the same Rata Die days as [JEWISH_EPOCH]. */
-        private const val UNIX_EPOCH = 719_163
-
-        private const val AVERAGE_YEAR = 365.25
-
         /**
          * The start of the Hebrew calendar. Used as a reference point for converting between
          * Gregorian and Hebrew dates.
-         * This currently starts at Rosh Hashana of Gregorian year 1 so as not to deal with year 0 (1 B.C.E in kotlinx-datetime).
-         * Certain edge cases related to year zero were not handled correctly by the library.
-         * TODO reimplement to handle those cases.
+         * It is January 1, 1, as the years before it are not supported.
          * */
-        internal val STARTING_DATE_HEBREW = HebrewLocalDate(3762, HebrewMonth.TISHREI, 1)
+        internal val STARTING_DATE_HEBREW = HebrewLocalDate(3761, HebrewMonth.TEVES, 18)
 
         /**
          * @see STARTING_DATE_HEBREW; Does not account for The Gregorian Reformation.
          * */
-        internal val STARTING_DATE_GREGORIAN = LocalDate(1, Month.SEPTEMBER, 6)
+        internal val STARTING_DATE_GREGORIAN = LocalDate(1, Month.JANUARY, 1)
     }
 }

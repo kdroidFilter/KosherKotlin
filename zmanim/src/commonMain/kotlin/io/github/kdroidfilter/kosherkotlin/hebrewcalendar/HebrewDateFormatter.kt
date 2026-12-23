@@ -15,7 +15,6 @@
  */
 package io.github.kdroidfilter.kosherkotlin.hebrewcalendar
 
-import com.kdroid.gematria.converter.toHebrewNumeral
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.*
 import io.github.kdroidfilter.kosherkotlin.util.WeekFormat
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishCalendar.Companion.toJewishDayOfWeek
@@ -103,10 +102,6 @@ class HebrewDateFormatter {
      *
      */
     var isLongWeekFormat: Boolean = true
-        set(longWeekFormat) {
-            field = longWeekFormat
-            weekFormat = if (longWeekFormat) WeekFormat.long else WeekFormat.short
-        }
     /**
      * Returns whether the class is set to use the מנצפ״ך letters when
      * formatting years ending in 20, 40, 50, 80 and 90 to produce תש״פ if false or
@@ -127,11 +122,6 @@ class HebrewDateFormatter {
     var isUseFinalFormLetters: Boolean = false
 
     /**
-     * The internal DateFormat.
-     * See [isLongWeekFormat].
-     */
-    private var weekFormat: WeekFormat.Formatter? = null
-    /**
      * Retruns the list of transliterated parshiyos used by this formatter.
      *
      * @return the list of transliterated Parshios
@@ -141,7 +131,7 @@ class HebrewDateFormatter {
      * default uses Ashkenazi American English transliteration.
      */
     /**
-     * List of transliterated parshiyos using the default *Ashkenazi* pronunciation.&nbsp; The formatParsha method
+     * List of transliterated parshiyos using the default *Ashkenazi* pronunciation.&nbsp; The [formatParshah] method
      * uses this for transliterated *parsha* formatting.&nbsp; This list can be overridden (for *Sephardi*
      * English transliteration for example) by setting the [transliteratedParshiosList].&nbsp; The list
      * includes double and special *parshiyos* is set as "*Bereshis, Noach, Lech Lecha, Vayera, Chayei Sara,
@@ -152,7 +142,7 @@ class HebrewDateFormatter {
      * Vayakhel Pekudei, Tazria Metzora, Achrei Mos Kedoshim, Behar Bechukosai, Chukas Balak, Matos Masei, Nitzavim Vayeilech,
      * Shekalim, Zachor, Parah, Hachodesh,Shuva, Shira, Hagadol, Chazon, Nachamu*".
      *
-     * @see .formatParsha
+     * @see formatParshah
      */
     var transliteratedParshiosList = mapOf(
         Parsha.NONE to "",
@@ -266,15 +256,15 @@ class HebrewDateFormatter {
         Parsha.KEDOSHIM to "קדושים",
         Parsha.EMOR to "אמור",
         Parsha.BEHAR to "בהר",
-        Parsha.BECHUKOSAI to "בחקותי",
+        Parsha.BECHUKOSAI to "בחקתי",
         Parsha.BAMIDBAR to "במדבר",
         Parsha.NASSO to "נשא",
-        Parsha.BEHAALOSCHA to "בהעלותך",
+        Parsha.BEHAALOSCHA to "בהעלתך",
         Parsha.SHLACH to "שלח לך",
         Parsha.KORACH to "קרח",
         Parsha.CHUKAS to "חוקת",
         Parsha.BALAK to "בלק",
-        Parsha.PINCHAS to "פנחס",
+        Parsha.PINCHAS to "פינחס",
         Parsha.MATOS to "מטות",
         Parsha.MASEI to "מסעי",
         Parsha.DEVARIM to "דברים",
@@ -291,7 +281,7 @@ class HebrewDateFormatter {
         Parsha.VAYAKHEL_PEKUDEI to "ויקהל פקודי",
         Parsha.TAZRIA_METZORA to "תזריע מצרע",
         Parsha.ACHREI_MOS_KEDOSHIM to "אחרי מות קדושים",
-        Parsha.BEHAR_BECHUKOSAI to "בהר בחקותי",
+        Parsha.BEHAR_BECHUKOSAI to "בהר בחקתי",
         Parsha.CHUKAS_BALAK to "חוקת בלק",
         Parsha.MATOS_MASEI to "מטות מסעי",
         Parsha.NITZAVIM_VAYEILECH to "נצבים וילך",
@@ -319,6 +309,24 @@ class HebrewDateFormatter {
         "Nissan", "Iyar", "Sivan", "Tammuz", "Av", "Elul", "Tishrei", "Cheshvan",
         "Kislev", "Teves", "Shevat", "Adar", "Adar II", "Adar I"
     )
+        set(months) {
+            require(months.size == 14) { "The transliterated month array must have a length of 14." }
+            field = months
+        }
+
+    /**
+     * The Hebrew names of the months, from *Nissan* to *Adar*, then *Adar II* and *Adar I* without their *geresh*. It has 14
+     * of them, and can be set to use other spellings such as מרחשון.
+     */
+    var hebrewMonthList: Array<String> = arrayOf(
+        "ניסן", "אייר", "סיון", "תמוז", "אב", "אלול",
+        "תשרי", "חשון", "כסלו", "טבת", "שבט", "אדר", "אדר ב", "אדר א"
+    )
+        set(months) {
+            require(months.size == 14) { "The Hebrew month array must have a length of 14." }
+            field = months
+        }
+
     /**
      * Returns the Hebrew Omer prefix.  By default it is the letter ב producing
      * בעומר, but it can be set to ל to produce
@@ -366,7 +374,7 @@ class HebrewDateFormatter {
      * "Erev Succos", "Succos", "Chol Hamoed Succos", "Hoshana Rabbah", "Shemini Atzeres", "Simchas Torah",
      * "Erev Chanukah", "Chanukah", "Tenth of Teves", "Tu B'Shvat", "Fast of Esther", "Purim", "Shushan Purim",
      * "Purim Katan", "Rosh Chodesh", "Yom HaShoah", "Yom Hazikaron", "Yom Ha'atzmaut", "Yom Yerushalayim",
-     * "Lag B'Omer","Shushan Purim Katan","Isru Chag"].
+     * "Lag B'Omer", "Shushan Purim Katan", "Isru Chag", "Yom Kippur Katan", "BeHaB", "Purim Meshulash"].
      *
      * @see transliteratedMonthList
      * @see formatYomTov
@@ -379,7 +387,7 @@ class HebrewDateFormatter {
         "Chol Hamoed Succos", "Hoshana Rabbah", "Shemini Atzeres", "Simchas Torah", "Erev Chanukah", "Chanukah",
         "Tenth of Teves", "Tu B'Shvat", "Fast of Esther", "Purim", "Shushan Purim", "Purim Katan", "Rosh Chodesh",
         "Yom HaShoah", "Yom Hazikaron", "Yom Ha'atzmaut", "Yom Yerushalayim", "Lag B'Omer", "Shushan Purim Katan",
-        "Isru Chag"
+        "Isru Chag", "Yom Kippur Katan", "BeHaB", "Purim Meshulash"
     )
 
     /**
@@ -418,24 +426,16 @@ class HebrewDateFormatter {
      */
 
     private val hebrewHolidays = arrayOf(
-        "ערב פסח", "פסח",
-        "חול המועד פסח", "פסח שני", "ערב שבועות",
-        "שבועות", "שבעה עשר בתמוז",
-        "תשעה באב", "ט׳ באב",
-        "ערב ראש השנה", "ראש השנה",
-        "צום גדליה", "ערב יום כיפור",
-        "יום כיפור", "ערב סוכות",
-        "סוכות", "חול המועד סוכות",
-        "הושענא רבה", "שמיני עצרת",
-        "שמחת תורה", "ערב חנוכה",
-        "חנוכה", "עשרה בטבת",
-        "ט׳ בשבט", "תענית אסתר",
-        "פורים", "פורים שושן",
-        "פורים קטן", "ראש חודש",
-        "יום השואה", "יום הזיכרון",
-        "יום העצמאות", "יום ירושלים",
-        "ל״ג בעומר", "פורים שושן קטן",
-        "אסרו חג"
+        "ערב פסח", "פסח", "חול המועד פסח", "פסח שני",
+        "ערב שבועות", "שבועות", "שבעה עשר בתמוז", "תשעה באב",
+        "ט״ו באב", "ערב ראש השנה", "ראש השנה", "צום גדליה",
+        "ערב יום כיפור", "יום כיפור", "ערב סוכות", "סוכות",
+        "חול המועד סוכות", "הושענא רבה", "שמיני עצרת", "שמחת תורה",
+        "ערב חנוכה", "חנוכה", "עשרה בטבת", "ט״ו בשבט",
+        "תענית אסתר", "פורים", "שושן פורים", "פורים קטן",
+        "ראש חודש", "יום השואה", "יום הזיכרון", "יום העצמאות",
+        "יום ירושלים", "ל״ג בעומר", "שושן פורים קטן", "אסרו חג",
+        "יום כיפור קטן", "בה״ב", "פורים משולש",
     )
 
 
@@ -453,9 +453,8 @@ class HebrewDateFormatter {
             return if (isHebrewFormat) "${formatHebrewNumber(dayOfChanukah)} ${hebrewHolidays[index]}"
             else "${transliteratedHolidayList[index]} $dayOfChanukah"
         }
-        return if (index == -1) ""
-        else if (isHebrewFormat) hebrewHolidays[index]
-        else transliteratedHolidayList[index]
+        val holidays = if (isHebrewFormat) hebrewHolidays else transliteratedHolidayList
+        return if (index in holidays.indices) holidays[index] else ""
     }
 
     /**
@@ -471,7 +470,7 @@ class HebrewDateFormatter {
         if (!jewishCalendar.isRoshChodesh) {
             return ""
         }
-        var month = jewishCalendar.hebrewLocalDate.month
+        var month = jewishCalendar.jewishMonth
         if (jewishCalendar.jewishDayOfMonth == 30) {
             month = if (month < ADAR || (month == ADAR && jewishCalendar.isJewishLeapYear)) {
                 month.nextMonth
@@ -482,7 +481,7 @@ class HebrewDateFormatter {
 
         // Format a copy set to the 1st of the Rosh Chodesh month, so the 30th names the coming month
         // (and the 30th never lands on a 29-day month); the params passed in stay untouched
-        val roshChodeshMonth = jewishCalendar.copy(jewishMonth = month, jewishDayOfMonth = 1)
+        val roshChodeshMonth = JewishDate(jewishCalendar.jewishYear, month, 1)
         return "${
             if (isHebrewFormat) hebrewHolidays[JewishCalendar.ROSH_CHODESH]
             else transliteratedHolidayList[JewishCalendar.ROSH_CHODESH]
@@ -500,19 +499,19 @@ class HebrewDateFormatter {
      * @see .isLongWeekFormat
      */
     fun formatDayOfWeek(jewishDate: JewishDate): String {
-        val jewishDayOfWeek = jewishDate.gregorianLocalDate.dayOfWeek.toJewishDayOfWeek()
+        val jewishDayOfWeek = jewishDate.jewishDayOfWeek
         return if (isHebrewFormat)
             if (isLongWeekFormat)
                 hebrewDaysOfWeek[jewishDayOfWeek - 1]
             else
                 if (jewishDayOfWeek == 7) formatHebrewNumber(300)
-                else formatHebrewNumber(jewishDayOfWeek.toLong())
+                else formatHebrewNumber(jewishDayOfWeek)
         else
             if (jewishDayOfWeek == 7)
                 if (isLongWeekFormat) transliteratedShabbosDayOfWeek
                 else transliteratedShabbosDayOfWeek.substring(0, 3)
             else
-                weekFormat!!.format(jewishDate.gregorianLocalDate)
+                (if (isLongWeekFormat) WeekFormat.long else WeekFormat.short).format(jewishDate.dayOfWeek)
     }
 
     /**
@@ -527,12 +526,12 @@ class HebrewDateFormatter {
      * "21 Shevat, 5729" if not.
      */
     fun format(jewishDate: JewishDate): String =
-        if (isHebrewFormat) "${formatHebrewNumber(jewishDate.jewishDayOfMonth.toLong())} ${formatMonth(jewishDate)} ${
+        if (isHebrewFormat) "${formatHebrewNumber(jewishDate.jewishDayOfMonth)} ${formatMonth(jewishDate)} ${
             formatHebrewNumber(
-                jewishDate.hebrewLocalDate.year
+                jewishDate.year
             )
         }"
-        else "${jewishDate.jewishDayOfMonth} ${formatMonth(jewishDate)}, ${jewishDate.hebrewLocalDate.year}"
+        else "${jewishDate.jewishDayOfMonth} ${formatMonth(jewishDate)}, ${jewishDate.year}"
 
     /**
      * Returns a string of the current Hebrew month such as "Tishrei". Returns a string of the current Hebrew month such
@@ -545,11 +544,11 @@ class HebrewDateFormatter {
      * @see transliteratedMonthList
      */
     fun formatMonth(jewishDate: JewishDate): String {
-        val month = jewishDate.hebrewLocalDate.month
+        val month = jewishDate.jewishMonth
         return if (isHebrewFormat)
-            if (jewishDate.isJewishLeapYear && month == ADAR) "${hebrewMonths[13]}${if (isUseGershGershayim) GERESH else ""}" // return Adar I, not Adar in a leap year
-            else if (jewishDate.isJewishLeapYear && month == ADAR_II) "${hebrewMonths[12]}${if (isUseGershGershayim) GERESH else ""}"
-            else hebrewMonths[month.value - 1]
+            if (jewishDate.isJewishLeapYear && month == ADAR) "${hebrewMonthList[13]}${if (isUseGershGershayim) GERESH else ""}" // return Adar I, not Adar in a leap year
+            else if (jewishDate.isJewishLeapYear && month == ADAR_II) "${hebrewMonthList[12]}${if (isUseGershGershayim) GERESH else ""}"
+            else hebrewMonthList[month.value - 1]
         else
             if (jewishDate.isJewishLeapYear && month == ADAR) transliteratedMonthList[13] // return Adar I, not Adar in a leap year
             else transliteratedMonthList[month.value - 1]
@@ -575,7 +574,7 @@ class HebrewDateFormatter {
         if (omer == -1) return ""
 
         return when {
-            isHebrewFormat -> "${formatHebrewNumber(omer.toLong())} $hebrewOmerPrefix עומר"
+            isHebrewFormat -> "${formatHebrewNumber(omer)} ${hebrewOmerPrefix}עומר"
             omer == 33 -> transliteratedHolidayList[33] // Lag B'Omer
             else -> "Omer $omer"
         }
@@ -604,10 +603,10 @@ class HebrewDateFormatter {
         val kviah = jewishDate.cheshvanKislevKviah
 
         // Get the day of the week for Rosh Hashana
-        val roshHashanaDayOfweek = jewishDate.gregorianLocalDate.dayOfWeek.toJewishDayOfWeek()
+        val roshHashanaDayOfweek = jewishDate.jewishDayOfWeek
 
         // Build the formatted kviah string
-        val returnValue = StringBuilder(formatHebrewNumber(roshHashanaDayOfweek.toLong()))
+        val returnValue = StringBuilder(formatHebrewNumber(roshHashanaDayOfweek))
         returnValue.append(
             when (kviah) {
                 JewishDate.CHASERIM -> "ח" // Chaserim (deficient year)
@@ -620,11 +619,11 @@ class HebrewDateFormatter {
         jewishDate.setJewishDate(jewishYear, NISSAN, 15)
 
         // Get the day of the week for Pesach
-        val pesachDayOfweek = jewishDate.gregorianLocalDate.dayOfWeek.toJewishDayOfWeek()
-        returnValue.append(formatHebrewNumber(pesachDayOfweek.toLong()))
+        val pesachDayOfweek = jewishDate.jewishDayOfWeek
+        returnValue.append(formatHebrewNumber(pesachDayOfweek))
 
         // Remove the Geresh character from the formatted kviah string
-        return returnValue.replace(GERESH.toRegex(), "")
+        return returnValue.toString().replace(GERESH, "")
         // boolean isLeapYear = JewishDate.isJewishLeapYear(jewishYear);
         // for efficiency we can avoid the expensive recalculation of the pesach day of week by adding 1 day to Rosh
         // Hashana for a 353 day year, 2 for a 354 day year, 3 for a 355 or 383 day year, 4 for a 384 day year and 5 for
@@ -641,7 +640,7 @@ class HebrewDateFormatter {
      */
     fun formatDafYomiBavli(daf: Daf): String =
         if (isHebrewFormat)
-            "${daf.masechta} ${formatHebrewNumber(daf.daf.toLong())}"
+            "${daf.masechta} ${formatHebrewNumber(daf.daf)}"
         else "${daf.masechtaTransliterated} ${daf.daf}"
 
     /**
@@ -661,7 +660,7 @@ class HebrewDateFormatter {
     }
 
     /**
-     * Returns a Hebrew formatted string of a number. The method can calculate from 0 - 9999.
+     * Returns a Hebrew formatted string of a number. The method can calculate from 0 to 999,999.
      *
      *  * Single digit numbers such as 3, 30 and 100 will be returned with a ׳ ([Geresh](http://en.wikipedia.org/wiki/Geresh)) appended as at the end. For example ג׳,
      * ל׳ and ק׳
@@ -674,16 +673,52 @@ class HebrewDateFormatter {
      *
      *
      * @param number
-     * the number to be formatted. It will trow an IllegalArgumentException if the number is < 0 or > 9999.
+     * the number to be formatted. It will trow an IllegalArgumentException if the number is < 0 or > 999,999.
      * @return the Hebrew formatted number such as תשכ״ט
      * @see isUseFinalFormLetters
      * @see isUseGershGershayim
      * @see isHebrewFormat
      */
-    fun formatHebrewNumber(number: Int): String = formatHebrewNumber(number.toLong())
+    fun formatHebrewNumber(number: Int): String {
+        require(number >= 0) { "negative numbers can't be formatted" }
+        require(number <= 999_999) { "numbers > 999,999 can't be formatted" }
+        if (number == 0) return "אפס"
+
+        val thousands = number / 1000
+        val rest = number % 1000
+        return buildString {
+            if (rest == 0 || isUseLongHebrewYears && thousands > 0) {
+                appendBelow1000(thousands)
+                if (isUseGershGershayim) append(GERESH)
+                append(' ')
+                if (rest == 0) { // 5000, 6000...
+                    append("אלפים")
+                    return@buildString
+                }
+            }
+            val isSingleDigit = rest < 11 || rest < 100 && rest % 10 == 0 || rest <= 400 && rest % 100 == 0
+            appendBelow1000(rest, isFinal = !isSingleDigit && isUseFinalFormLetters)
+            if (isUseGershGershayim) {
+                if (isSingleDigit) append(GERESH) else insert(length - 1, GERSHAYIM)
+            }
+        }
+    }
+
+    private fun StringBuilder.appendBelow1000(number: Int, isFinal: Boolean = false) {
+        append(HUNDREDS[number / 100])
+        when (val rest = number % 100) {
+            15 -> append("טו")
+            16 -> append("טז")
+            else -> {
+                append((if (isFinal && rest % 10 == 0) FINAL_TENS else TENS)[rest / 10])
+                append(ONES[rest % 10])
+            }
+        }
+    }
 
     fun formatHebrewNumber(number: Long): String {
-       return number.toInt().toHebrewNumeral( includeGeresh = isUseGershGershayim)
+        require(number in 0..999_999) { "only the numbers from 0 to 999,999 can be formatted" }
+        return formatHebrewNumber(number.toInt())
     }
 
     /**
@@ -702,9 +737,14 @@ class HebrewDateFormatter {
      * chars. The default uses Ashkenazi pronunciation in typical American English spelling, for example
      * Bereshis or Nitzavim Vayeilech or an empty string if there are none.
      */
-    fun formatParsha(jewishCalendar: JewishCalendar): String? =
-        if (isHebrewFormat) hebrewParshaMap[jewishCalendar.parshah]
-        else transliteratedParshiosList[jewishCalendar.parshah]
+    fun formatParshah(jewishCalendar: JewishCalendar): String = formatParshah(jewishCalendar.parshah)
+
+    /** The name of [parshah], in Hebrew or transliterated: see [isHebrewFormat]. It is empty for [Parsha.NONE]. */
+    fun formatParshah(parshah: Parsha): String =
+        (if (isHebrewFormat) hebrewParshaMap else transliteratedParshiosList)[parshah].orEmpty()
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("formatParshah(jewishCalendar)"))
+    fun formatParsha(jewishCalendar: JewishCalendar): String = formatParshah(jewishCalendar)
 
     /**
      * Returns a String with the name of the current special parsha of Shekalim, Zachor, Parah or Hachodesh or an
@@ -723,9 +763,24 @@ class HebrewDateFormatter {
      * into Latin chars. The default uses Ashkenazi pronunciation in typical American English spelling of Shekalim,
      * Zachor, Parah or Hachodesh. An empty string if there are none.
      */
-    fun formatSpecialParsha(jewishCalendar: JewishCalendar): String? =
-        if (isHebrewFormat) hebrewParshaMap[jewishCalendar.specialShabbos]
-        else transliteratedParshiosList[jewishCalendar.specialShabbos]
+    fun formatSpecialParshah(jewishCalendar: JewishCalendar): String = formatParshah(jewishCalendar.specialShabbos)
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("formatSpecialParshah(jewishCalendar)"))
+    fun formatSpecialParsha(jewishCalendar: JewishCalendar): String = formatSpecialParshah(jewishCalendar)
+
+    /**
+     * The name of the *tekufa* that occurs on the Jewish day, such as תקופת ניסן or Tekufas Nissan, or an empty string if there
+     * is none.
+     * @see JewishCalendar.getTekufaAsInstant
+     */
+    fun formatTekufaName(jewishCalendar: JewishCalendar): String {
+        val tekufa = jewishCalendar.tekufaIndex
+        return when {
+            tekufa == -1 -> ""
+            isHebrewFormat -> "תקופת ${HEBREW_TEKUFOS[tekufa]}"
+            else -> "Tekufas ${TRANSLITERATED_TEKUFOS[tekufa]}"
+        }
+    }
 
     companion object {
 
@@ -736,20 +791,21 @@ class HebrewDateFormatter {
          */
         private const val GERSHAYIM: String = "״"
 
-        /**
-         * List of Hebrew months in their standard format using Hebrew characters.
-         */
-        private val hebrewMonths: Array<String> = arrayOf(
-            "ניסן", "אייר", "סיון", "תמוז", "אב", "אלול",
-            "תשרי", "חשון", "כסלו", "טבת", "שבט", "אדר", "אדר ב", "אדר א"
-        )
+        private val ONES = arrayOf("", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט")
+        private val TENS = arrayOf("", "י", "כ", "ל", "מ", "נ", "ס", "ע", "פ", "צ")
+        private val FINAL_TENS = arrayOf("", "י", "ך", "ל", "ם", "ן", "ס", "ע", "ף", "ץ")
+        private val HUNDREDS = arrayOf("", "ק", "ר", "ש", "ת", "תק", "תר", "תש", "תת", "תתק")
+
+        private val TRANSLITERATED_TEKUFOS = arrayOf("Tishrei", "Teves", "Nissan", "Tammuz")
+        private val HEBREW_TEKUFOS = arrayOf("תשרי", "טבת", "ניסן", "תמוז")
+
 
         /**
          * List of Hebrew days of the week using Hebrew characters.
          * The days are ordered starting from Sunday (first day) to Shabbat (seventh day).
          */
         private val hebrewDaysOfWeek: Array<String> = arrayOf(
-            "ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"
+            "ראשון", "שני", "שלישי", "רביעי", "חמישי", "ששי", "שבת"
         )
 
 

@@ -16,7 +16,6 @@
  */
 package io.github.kdroidfilter.kosherkotlin.hebrewcalendar
 
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 
 /**
@@ -235,54 +234,34 @@ class TefilaRules {
     fun isTachanunRecitedShacharis(jewishCalendar: JewishCalendar): Boolean {
         val holidayIndex = jewishCalendar.yomTovIndex
         val day = jewishCalendar.jewishDayOfMonth
-        val month = jewishCalendar.hebrewLocalDate.month
-        return !(
-                jewishCalendar.gregorianLocalDate.dayOfWeek == DayOfWeek.SATURDAY ||
-                        !isTachanunRecitedSundays && jewishCalendar.gregorianLocalDate.dayOfWeek == DayOfWeek.SUNDAY ||
-                        !isTachanunRecitedFridays && jewishCalendar.gregorianLocalDate.dayOfWeek == DayOfWeek.FRIDAY ||
-                        month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.NISSAN ||
-                        month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.TISHREI &&
-                        (
-                                !isTachanunRecitedEndOfTishrei && day > 8 ||
-                                        isTachanunRecitedEndOfTishrei && day in 9..21/*8 < day < 22*/
-                                ) ||
-                        month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.SIVAN && (
-                        isTachanunRecitedWeekAfterShavuos && day < 7 ||
-                                !isTachanunRecitedWeekAfterShavuos &&
-                                day < if (!jewishCalendar.inIsrael && !isTachanunRecited13SivanOutOfIsrael) 14 else 13
-                        ) ||
-                        jewishCalendar.isYomTov &&
-                        (
-                                !jewishCalendar.isTaanis ||
-                                        !isTachanunRecitedPesachSheni && holidayIndex == JewishCalendar.PESACH_SHENI
-                                ) ||
-                        // isYomTov is false on Erev Yom Tov; the other Erev days fall in months covered above
-                        jewishCalendar.isErevRoshHashana ||
-                        !jewishCalendar.inIsrael &&
-                        !isTachanunRecitedPesachSheni &&
-                        !isTachanunRecited15IyarOutOfIsrael &&
-                        month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.IYAR && day == 15 ||
-                        holidayIndex == JewishCalendar.TISHA_BEAV ||
-                        jewishCalendar.isIsruChag ||
-                        jewishCalendar.isRoshChodesh ||
-                        !isTachanunRecitedShivasYemeiHamiluim && (
-                        !jewishCalendar.isJewishLeapYear && month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.ADAR ||
-                                jewishCalendar.isJewishLeapYear && month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.ADAR_II
-                        ) && day > 22 ||
-                        !isTachanunRecitedWeekOfPurim &&
-                        (!jewishCalendar.isJewishLeapYear && month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.ADAR ||
-                                jewishCalendar.isJewishLeapYear && month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.ADAR_II
-                                ) &&
-                        day in 11..17/*10 < day < 18*/ ||
-                        jewishCalendar.isUseModernHolidays &&
-                        (
-                                holidayIndex == JewishCalendar.YOM_HAATZMAUT ||
-                                        holidayIndex == JewishCalendar.YOM_YERUSHALAYIM
-                                ) ||
-                        !isTachanunRecitedWeekOfHod &&
-                        (month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.IYAR) &&
-                        day in 14..20/*13 < day < 21*/
-                )
+        val month = jewishCalendar.jewishMonth
+        val dayOfWeek = jewishCalendar.dayOfWeek
+        val inIsrael = jewishCalendar.inIsrael
+        if (dayOfWeek == DayOfWeek.SATURDAY ||
+            dayOfWeek == DayOfWeek.SUNDAY && !isTachanunRecitedSundays ||
+            dayOfWeek == DayOfWeek.FRIDAY && !isTachanunRecitedFridays ||
+            jewishCalendar.isErevYomTov ||
+            jewishCalendar.isIsruChag ||
+            jewishCalendar.isRoshChodesh ||
+            holidayIndex == JewishCalendar.TISHA_BEAV
+        ) return false
+        // Purim Meshulash is only a Purim in the cities that were walled
+        if (jewishCalendar.isYomTov && !jewishCalendar.isTaanis &&
+            (holidayIndex != JewishCalendar.PURIM_MESHULASH || jewishCalendar.isMukafChoma)
+        ) return false
+        return when (month) {
+            HebrewMonth.NISSAN -> false
+            HebrewMonth.TISHREI -> day <= 8 || isTachanunRecitedEndOfTishrei && day >= 22
+            HebrewMonth.SIVAN ->
+                day >= if (isTachanunRecitedWeekAfterShavuos) 7 else if (!inIsrael && !isTachanunRecited13SivanOutOfIsrael) 14 else 13
+            HebrewMonth.IYAR ->
+                (inIsrael || isTachanunRecitedPesachSheni || isTachanunRecited15IyarOutOfIsrael || day != 15) &&
+                    (isTachanunRecitedWeekOfHod || day !in 14..20)
+            HebrewMonth.ADAR, HebrewMonth.ADAR_II ->
+                month == HebrewMonth.ADAR && jewishCalendar.isJewishLeapYear || // Adar I
+                    (isTachanunRecitedShivasYemeiHamiluim || day <= 22) && (isTachanunRecitedWeekOfPurim || day !in 11..17)
+            else -> true
+        }
     }
 
     /**
@@ -293,19 +272,17 @@ class TefilaRules {
      * @see .isTachanunRecitedShacharis
      */
     fun isTachanunRecitedMincha(jewishCalendar: JewishCalendar): Boolean {
-        val tomorrow = jewishCalendar.copy(jewishMonth = jewishCalendar.hebrewLocalDate.month, inIsrael = jewishCalendar.inIsrael) //force JewishCalendar.copy, not JewishDate.copy
-        tomorrow.forward(DateTimeUnit.DAY, 1)
-        val yomTovIndex = tomorrow.yomTovIndex
-        return !(
-                !isTachanunRecitedMinchaAllYear ||
-                        jewishCalendar.gregorianLocalDate.dayOfWeek == DayOfWeek.FRIDAY ||
-                        !isTachanunRecitedShacharis(jewishCalendar) ||
-                        !isTachanunRecitedShacharis(tomorrow) &&
-                        yomTovIndex != JewishCalendar.EREV_ROSH_HASHANA &&
-                        yomTovIndex != JewishCalendar.EREV_YOM_KIPPUR &&
-                        yomTovIndex != JewishCalendar.PESACH_SHENI ||
-                        !isTachanunRecitedMinchaErevLagBaomer && yomTovIndex == JewishCalendar.LAG_BAOMER
-                )
+        if (!isTachanunRecitedMinchaAllYear ||
+            jewishCalendar.dayOfWeek == DayOfWeek.FRIDAY ||
+            !isTachanunRecitedShacharis(jewishCalendar)
+        ) return false
+        val tomorrow = jewishCalendar.copy()
+        tomorrow.plusDays(1)
+        return when (tomorrow.yomTovIndex) {
+            JewishCalendar.EREV_ROSH_HASHANA, JewishCalendar.EREV_YOM_KIPPUR, JewishCalendar.PESACH_SHENI -> true
+            JewishCalendar.LAG_BAOMER -> isTachanunRecitedMinchaErevLagBaomer && isTachanunRecitedShacharis(tomorrow)
+            else -> isTachanunRecitedShacharis(tomorrow)
+        }
     }
 
     /**
@@ -326,8 +303,8 @@ class TefilaRules {
      * @see .isVeseinTalUmatarRecited
      */
     fun isVeseinTalUmatarStartDate(jewishCalendar: JewishCalendar): Boolean =
-        if (jewishCalendar.inIsrael) jewishCalendar.hebrewLocalDate.month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.CHESHVAN && jewishCalendar.jewishDayOfMonth == 7 // The 7th Cheshvan can't occur on Shabbos, so always return true for 7 Cheshvan
-        else when (jewishCalendar.gregorianLocalDate.dayOfWeek) {
+        if (jewishCalendar.inIsrael) jewishCalendar.jewishMonth == HebrewMonth.CHESHVAN && jewishCalendar.jewishDayOfMonth == 7 // The 7th Cheshvan can't occur on Shabbos, so always return true for 7 Cheshvan
+        else when (jewishCalendar.dayOfWeek) {
             DayOfWeek.SATURDAY -> false //Not recited on Friday night
             DayOfWeek.SUNDAY -> jewishCalendar.tekufasTishreiElapsedDays == 48 || jewishCalendar.tekufasTishreiElapsedDays == 47 // When starting on Sunday, it can be the start date or delayed from Shabbos
             else -> jewishCalendar.tekufasTishreiElapsedDays == 47
@@ -351,10 +328,10 @@ class TefilaRules {
      */
     fun isVeseinTalUmatarStartingTonight(jewishCalendar: JewishCalendar): Boolean =
         if (jewishCalendar.inIsrael)
-            jewishCalendar.hebrewLocalDate.month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.CHESHVAN && jewishCalendar.jewishDayOfMonth == 6 // The 7th Cheshvan can't occur on Shabbos, so always return true for 6 Cheshvan
+            jewishCalendar.jewishMonth == HebrewMonth.CHESHVAN && jewishCalendar.jewishDayOfMonth == 6 // The 7th Cheshvan can't occur on Shabbos, so always return true for 6 Cheshvan
         else {
             // When starting on motzai Shabbos, it can be the start date or delayed from Friday night
-            when (jewishCalendar.gregorianLocalDate.dayOfWeek) {
+            when (jewishCalendar.dayOfWeek) {
                 DayOfWeek.FRIDAY -> false //Not recited on Friday night
                 DayOfWeek.SATURDAY ->
                     jewishCalendar.tekufasTishreiElapsedDays == 47 || jewishCalendar.tekufasTishreiElapsedDays == 46
@@ -374,9 +351,9 @@ class TefilaRules {
      * @see .isVeseinTalUmatarStartingTonight
      */
     fun isVeseinTalUmatarRecited(jewishCalendar: JewishCalendar): Boolean = when {
-        jewishCalendar.hebrewLocalDate.month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.NISSAN && jewishCalendar.jewishDayOfMonth < 15 -> true
-        jewishCalendar.hebrewLocalDate.month < io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.CHESHVAN -> false
-        jewishCalendar.inIsrael -> jewishCalendar.hebrewLocalDate.month != io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.CHESHVAN || jewishCalendar.jewishDayOfMonth >= 7
+        jewishCalendar.jewishMonth == HebrewMonth.NISSAN && jewishCalendar.jewishDayOfMonth < 15 -> true
+        jewishCalendar.jewishMonth < HebrewMonth.CHESHVAN -> false
+        jewishCalendar.inIsrael -> jewishCalendar.jewishMonth != HebrewMonth.CHESHVAN || jewishCalendar.jewishDayOfMonth >= 7
         else -> jewishCalendar.tekufasTishreiElapsedDays >= 47
     }
 
@@ -400,7 +377,7 @@ class TefilaRules {
      * @see .isMashivHaruachRecited
      */
     fun isMashivHaruachStartDate(jewishCalendar: JewishCalendar): Boolean =
-        jewishCalendar.hebrewLocalDate.month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.TISHREI && jewishCalendar.jewishDayOfMonth == 22
+        jewishCalendar.jewishMonth == HebrewMonth.TISHREI && jewishCalendar.jewishDayOfMonth == 22
 
     /**
      * Returns if the date is the end date for reciting *Mashiv Haruach Umorid Hageshem*. The date is 15
@@ -412,7 +389,7 @@ class TefilaRules {
      * @see isMashivHaruachRecited
      */
     fun isMashivHaruachEndDate(jewishCalendar: JewishCalendar): Boolean =
-        jewishCalendar.hebrewLocalDate.month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.NISSAN && jewishCalendar.jewishDayOfMonth == 15
+        jewishCalendar.jewishMonth == HebrewMonth.NISSAN && jewishCalendar.jewishDayOfMonth == 15
 
     /**
      * Returns if *Mashiv Haruach Umorid Hageshem* is recited. This period starts on 22 [HebrewMonth.TISHREI] and ends on the 15th day of [*Nissan*][HebrewMonth.NISSAN].
@@ -422,10 +399,14 @@ class TefilaRules {
      * @see .isMashivHaruachStartDate
      * @see .isMashivHaruachEndDate
      */
-    fun isMashivHaruachRecited(jewishCalendar: JewishCalendar): Boolean = jewishCalendar.isBetween(
-        JewishDate(jewishCalendar.jewishYear, io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.TISHREI, 22),
-        JewishDate(jewishCalendar.jewishYear, io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.NISSAN, 15)
-    )
+    fun isMashivHaruachRecited(jewishCalendar: JewishCalendar): Boolean {
+        val day = jewishCalendar.jewishDayOfMonth
+        return when (val month = jewishCalendar.jewishMonth) {
+            HebrewMonth.TISHREI -> day > 22
+            HebrewMonth.NISSAN -> day < 15
+            else -> month > HebrewMonth.TISHREI
+        }
+    }
 
     fun JewishCalendar.isBetween(
         startDate: JewishDate,
@@ -455,19 +436,19 @@ class TefilaRules {
      */
     fun isHallelRecited(jewishCalendar: JewishCalendar): Boolean {
         val day = jewishCalendar.jewishDayOfMonth
-        val month = jewishCalendar.hebrewLocalDate.month
+        val month = jewishCalendar.jewishMonth
         val holidayIndex = jewishCalendar.yomTovIndex
         val inIsrael: Boolean = jewishCalendar.inIsrael
         return jewishCalendar.isRoshChodesh || //RH returns false for RC
             jewishCalendar.isChanukah ||
-                month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.NISSAN && day >= 15 && (inIsrael && day <= 21 || !inIsrael && day <= 22) ||
+                month == HebrewMonth.NISSAN && day >= 15 && (inIsrael && day <= 21 || !inIsrael && day <= 22) ||
 
-                        month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.IYAR &&
+                        month == HebrewMonth.IYAR &&
                         jewishCalendar.isUseModernHolidays &&
                         (holidayIndex == JewishCalendar.YOM_HAATZMAUT || holidayIndex == JewishCalendar.YOM_YERUSHALAYIM) ||
 
-                        month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.SIVAN && (day == 6 || !inIsrael && day == 7) ||
-                        month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.TISHREI && day >= 15 && (day <= 22 || !inIsrael && day <= 23)
+                        month == HebrewMonth.SIVAN && (day == 6 || !inIsrael && day == 7) ||
+                        month == HebrewMonth.TISHREI && day >= 15 && (day <= 22 || !inIsrael && day <= 23)
 
     }
 
@@ -480,12 +461,12 @@ class TefilaRules {
      */
     fun isHallelShalemRecited(jewishCalendar: JewishCalendar): Boolean {
         val day = jewishCalendar.jewishDayOfMonth
-        val month = jewishCalendar.hebrewLocalDate.month
+        val month = jewishCalendar.jewishMonth
         val inIsrael: Boolean = jewishCalendar.inIsrael
         return isHallelRecited(jewishCalendar) &&
                 !(
                         jewishCalendar.isRoshChodesh && !jewishCalendar.isChanukah ||
-                                month == io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth.NISSAN && day > if(inIsrael) 15 else 16
+                                month == HebrewMonth.NISSAN && day > if(inIsrael) 15 else 16
                         )
     }
 
@@ -523,4 +504,23 @@ class TefilaRules {
             jewishCalendar.isShminiAtzeres ||
             jewishCalendar.isSimchasTorah ||
             jewishCalendar.isRoshChodesh
+
+    /**
+     * Whether *mizmor lesoda* is recited on *erev Yom Kippur*, and on *erev Pesach* and *chol hamoed Pesach*. It is not by
+     * most *minhagim*: the default is false.
+     * @see isMizmorLesodaRecited
+     */
+    var isMizmorLesodaRecitedErevYomKippurAndPesach: Boolean = false
+
+    /**
+     * Whether *mizmor lesoda* (*Tehillim* 100) is recited. It is not on *Shabbos*, on *Yom Tov*, and, unless
+     * [isMizmorLesodaRecitedErevYomKippurAndPesach] is set, on *erev Yom Kippur*, *erev Pesach* and *chol hamoed Pesach*.
+     */
+    fun isMizmorLesodaRecited(jewishCalendar: JewishCalendar): Boolean {
+        if (jewishCalendar.isAssurBemelacha) return false
+        if (isMizmorLesodaRecitedErevYomKippurAndPesach) return true
+        val holidayIndex = jewishCalendar.yomTovIndex
+        return holidayIndex != JewishCalendar.EREV_YOM_KIPPUR && holidayIndex != JewishCalendar.EREV_PESACH &&
+            holidayIndex != JewishCalendar.CHOL_HAMOED_PESACH
+    }
 }

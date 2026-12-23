@@ -2,6 +2,7 @@ package hebrewcalendar
 
 
 import com.kosherjava.zmanim.hebrewcalendar.JewishDate
+import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewLocalDate
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewLocalDate.Companion.toHebrewDate
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishDate.Companion.daysInJewishYear
@@ -15,48 +16,51 @@ import org.junit.Test
 import java.util.*
 
 class ConvertBetweenGregorianAndHebrewTest {
+    private val roshHashana3762 = HebrewLocalDate(3762, HebrewMonth.TISHREI, 1)
+    private val roshHashana3762Gregorian = LocalDate(1, 9, 6)
+
 
     // Simple cases, after starting date
 
     @Test
     fun `gregorian to hebrew - one day after start date`() {
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = 1))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = 1))
+        val hebrew = roshHashana3762
         assertEquals(HebrewLocalDate(hebrew.year, hebrew.month, hebrew.dayOfMonth + 1), date.toHebrewDate())
     }
 
     @Test
     fun `gregorian to hebrew - one month after start date`() {
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = 30))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = 30))
+        val hebrew = roshHashana3762
         assertEquals(HebrewLocalDate(hebrew.year, hebrew.month.nextMonth, hebrew.dayOfMonth), date.toHebrewDate())
     }
 
     @Test
     fun `gregorian to hebrew - one year after start date`() {
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = hebrew.year.daysInJewishYear))
+        val hebrew = roshHashana3762
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = hebrew.year.daysInJewishYear))
         assertEquals(HebrewLocalDate(hebrew.year + 1, hebrew.month, hebrew.dayOfMonth), date.toHebrewDate())
     }
 
     @Test
     fun `gregorian to hebrew - less than month after start date`() {
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = 3))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = 3))
+        val hebrew = roshHashana3762
         assertEquals(HebrewLocalDate(hebrew.year, hebrew.month, hebrew.dayOfMonth + 3), date.toHebrewDate())
     }
 
     @Test
     fun `gregorian to hebrew - more than month after start date`() {
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = 32))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = 32))
+        val hebrew = roshHashana3762
         assertEquals(HebrewLocalDate(hebrew.year, hebrew.month.nextMonth, 3), date.toHebrewDate())
     }
 
     @Test
     fun `gregorian to hebrew - more than year after start date`() {
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = hebrew.year.daysInJewishYear + 1))
+        val hebrew = roshHashana3762
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = hebrew.year.daysInJewishYear + 1))
         println("Num days in year")
         assertEquals(HebrewLocalDate(hebrew.year + 1, hebrew.month, hebrew.dayOfMonth + 1), date.toHebrewDate())
     }
@@ -66,17 +70,17 @@ class ConvertBetweenGregorianAndHebrewTest {
 
     @Test
     fun `hebrew to gregorian - one day after start date`() {
-        val startingDateGregorian = HebrewLocalDate.STARTING_DATE_GREGORIAN
+        val startingDateGregorian = roshHashana3762Gregorian
         println("Starting gregorian date: $startingDateGregorian")
         val date = startingDateGregorian.plus(DatePeriod(days = 1))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val hebrew = roshHashana3762
         assertEquals(date, HebrewLocalDate(hebrew.year, hebrew.month, hebrew.dayOfMonth + 1).toLocalDateGregorian())
     }
 
     @Test
     fun `hebrew to gregorian - one month after start date`() {
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = 30))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = 30))
+        val hebrew = roshHashana3762
         assertEquals(
             date,
             HebrewLocalDate(hebrew.year, hebrew.month.nextMonth, hebrew.dayOfMonth).toLocalDateGregorian()
@@ -85,29 +89,29 @@ class ConvertBetweenGregorianAndHebrewTest {
 
     @Test
     fun `hebrew to gregorian - one year after start date`() {
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN + DatePeriod(days = hebrew.year.daysInJewishYear)
+        val hebrew = roshHashana3762
+        val date = roshHashana3762Gregorian + DatePeriod(days = hebrew.year.daysInJewishYear)
         assertEquals(date, HebrewLocalDate(hebrew.year + 1, hebrew.month, hebrew.dayOfMonth).toLocalDateGregorian())
     }
 
     @Test
     fun `hebrew to gregorian - less than one month after start date`() {
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = 3))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = 3))
+        val hebrew = roshHashana3762
         assertEquals(date, HebrewLocalDate(hebrew.year, hebrew.month, hebrew.dayOfMonth + 3).toLocalDateGregorian())
     }
 
     @Test
     fun `hebrew to gregorian - more than one month after start date`() {
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = 32))
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = 32))
+        val hebrew = roshHashana3762
         assertEquals(date, HebrewLocalDate(hebrew.year, hebrew.month.nextMonth, 3).toLocalDateGregorian())
     }
 
     @Test
     fun `hebrew to gregorian - more than one year after start date`() {
-        val hebrew = HebrewLocalDate.STARTING_DATE_HEBREW
-        val date = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(days = hebrew.year.daysInJewishYear + 1))
+        val hebrew = roshHashana3762
+        val date = roshHashana3762Gregorian.plus(DatePeriod(days = hebrew.year.daysInJewishYear + 1))
         println("Num days in year")
         assertEquals(date, HebrewLocalDate(hebrew.year + 1, hebrew.month, hebrew.dayOfMonth + 1).toLocalDateGregorian())
     }
@@ -139,7 +143,7 @@ class ConvertBetweenGregorianAndHebrewTest {
 
     @Test
     fun regressionTest() {
-        val newGregorianDate = HebrewLocalDate.STARTING_DATE_GREGORIAN.plus(DatePeriod(years = 1, months = 1))
+        val newGregorianDate = LocalDate(12, 10, 1)
         val distantFutureJewishDate =
             JewishDate(
                 java.time.LocalDate.of(
@@ -171,11 +175,11 @@ class ConvertBetweenGregorianAndHebrewTest {
             assertEquals(javaCurrentJewishDate.jewishDayOfMonth, kotlinCurrentJewishDate.dayOfMonth)
 
             val kotlinGregorian = kotlinCurrentJewishDate.toLocalDateGregorian()
-            assertEquals(javaCurrentJewishDate.gregorianYear, kotlinGregorian.year)
-            assertEquals(javaCurrentJewishDate.gregorianMonth + 1, kotlinGregorian.month.number)
-            assertEquals(javaCurrentJewishDate.gregorianDayOfMonth, kotlinGregorian.day)
+            assertEquals(javaCurrentJewishDate.localDate.year, kotlinGregorian.year)
+            assertEquals(javaCurrentJewishDate.localDate.monthValue, kotlinGregorian.month.number)
+            assertEquals(javaCurrentJewishDate.localDate.dayOfMonth, kotlinGregorian.day)
 
-            javaCurrentJewishDate.forward(Calendar.DATE, 1)
+            javaCurrentJewishDate.plusDays(1)
             kotlinCurrentJewishDate = kotlinCurrentJewishDate.plusDays(1)
         }
     }

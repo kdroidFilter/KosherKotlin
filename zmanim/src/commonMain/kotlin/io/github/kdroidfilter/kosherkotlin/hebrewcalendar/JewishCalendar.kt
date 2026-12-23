@@ -18,15 +18,10 @@
 package io.github.kdroidfilter.kosherkotlin.hebrewcalendar
 
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishCalendar.Parsha.NONE
-import io.github.kdroidfilter.kosherkotlin.util.GeoLocation
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 
 import kotlin.math.floor
@@ -554,18 +549,8 @@ class JewishCalendar : JewishDate {
      */
     val isBirkasHachamah: Boolean
         get() {
-            var elapsedDays = getJewishCalendarElapsedDays(hebrewLocalDate.year) //elapsed days since molad ToHu
-            elapsedDays += daysSinceStartOfJewishYear //elapsed days to the current LocalDate date
-
-            /* Molad Nissan year 1 was 177 days after molad tohu of Tishrei. We multiply 29.5 days * 6 months from Tishrei
-              * to Nissan = 177. Subtract 7 days since tekufas Nissan was 7 days and 9 hours before the molad as stated in the Rambam
-              * and we are now at 170 days. Because getJewishCalendarElapsedDays and getDaysSinceStartOfJewishYear use the value for
-              * Rosh Hashana as 1, we have to add 1 day for a total of 171. To this add a day since the tekufah is on a Tuesday
-              * night and we push off the bracha to Wednesday AM resulting in the 172 used in the calculation.
-              */
-            val elapsedDaysModTwentyEightYears = elapsedDays % (28 * 365.25)
-            //println("Elapsed days ($elapsedDays) mod 28 years kotlin: $elapsedDaysModTwentyEightYears")
-            return elapsedDaysModTwentyEightYears == 172.0 // 28 years of 365.25 days + the offset from molad tohu mentioned above
+            // 28 years of 365.25 days, and the offset from the molad tohu
+            return (getJewishCalendarElapsedDays(year) + daysSinceStartOfJewishYear) % 10227 == 172
         }
 
     /**
@@ -576,7 +561,7 @@ class JewishCalendar : JewishDate {
     private val parshaYearType: Int
         get() {
             var roshHashanaDayOfWeek =
-                ((getJewishCalendarElapsedDays(hebrewLocalDate.year) + 1) % 7).toInt() // plus one to the original Rosh Hashana of year 1 to get a week starting on Sunday
+                ((getJewishCalendarElapsedDays(year) + 1) % 7) // plus one to the original Rosh Hashana of year 1 to get a week starting on Sunday
             if (roshHashanaDayOfWeek == 0) {
                 roshHashanaDayOfWeek = 7 // convert 0 to 7 for Shabbos for readability
             }
@@ -637,12 +622,12 @@ class JewishCalendar : JewishDate {
      */
     val parshah: Parsha
         get() {
-            if (gregorianLocalDate.dayOfWeek != DayOfWeek.SATURDAY) {
+            if (dayOfWeek != DayOfWeek.SATURDAY) {
                 return NONE
             }
             val yearType = parshaYearType
-            val roshHashanaDayOfWeek = getJewishCalendarElapsedDays(hebrewLocalDate.year) % 7
-            val day = (roshHashanaDayOfWeek + daysSinceStartOfJewishYear).toInt()
+            val roshHashanaDayOfWeek = getJewishCalendarElapsedDays(year) % 7
+            val day = roshHashanaDayOfWeek + daysSinceStartOfJewishYear
             if (yearType >= 0) { // negative year should be impossible, but let's cover all bases
                 return parshalist[yearType][day / 7]
             }
@@ -659,25 +644,13 @@ class JewishCalendar : JewishDate {
      */
     val upcomingParshah: Parsha
         get() {
-            val copy = copy(
-                jewishMonth = hebrewLocalDate.month,
-                inIsrael = inIsrael
-            ) //force JewishCalendar.copy, not JewishDate.copy
-            val daysToShabbos =
-                (DayOfWeek.SATURDAY.toJewishDayOfWeek() - copy.gregorianLocalDate.dayOfWeek.toJewishDayOfWeek() + 7) % 7
-            //println("Days to shabbos kotlin: $daysToShabbos, gregorianLocalDate(${copy.gregorianLocalDate}).dayOfWeek = ${copy.gregorianLocalDate.dayOfWeek}")
-            if (copy.gregorianLocalDate.dayOfWeek != DayOfWeek.SATURDAY) {
-                copy.forward(DateTimeUnit.DAY, daysToShabbos)
-            } else {
-                copy.forward(DateTimeUnit.DAY, 7)
+            val shabbos = copy()
+            shabbos.plusDays(7 - absDate % 7 - 1 + if (dayOfWeek == DayOfWeek.SATURDAY) 7 else 0)
+            while (true) {
+                val parshah = shabbos.parshah
+                if (parshah != NONE) return parshah
+                shabbos.plusDays(7) // Yom Kippur, Sukkos or Pesach, with 2 potential non-parsha Shabbosim in a row
             }
-            //println("New gregorianLocalDate(${copy.gregorianLocalDate}).dayOfWeek = ${copy.gregorianLocalDate.dayOfWeek}")
-
-            while (copy.parshah == NONE) { //Yom Kippur / Sukkos or Pesach with 2 potential non-parsha Shabbosim in a row
-                copy.forward(DateTimeUnit.DAY, 7)
-                //println("New copy: ${copy.gregorianLocalDate}")
-            }
-            return copy.parshah
         }
 
     /**
@@ -687,13 +660,13 @@ class JewishCalendar : JewishDate {
      */
     val specialShabbos: Parsha
         get() {
-            if (gregorianLocalDate.dayOfWeek == DayOfWeek.SATURDAY) {
-                if ((hebrewLocalDate.month == HebrewMonth.SHEVAT && !isJewishLeapYear) || (hebrewLocalDate.month == HebrewMonth.ADAR && isJewishLeapYear)) {
+            if (dayOfWeek == DayOfWeek.SATURDAY) {
+                if ((jewishMonth == HebrewMonth.SHEVAT && !isJewishLeapYear) || (jewishMonth == HebrewMonth.ADAR && isJewishLeapYear)) {
                     if ((jewishDayOfMonth == 25) || (jewishDayOfMonth == 27) || (jewishDayOfMonth == 29)) {
                         return Parsha.SHKALIM
                     }
                 }
-                if ((hebrewLocalDate.month == HebrewMonth.ADAR && !isJewishLeapYear) || hebrewLocalDate.month == HebrewMonth.ADAR_II) {
+                if ((jewishMonth == HebrewMonth.ADAR && !isJewishLeapYear) || jewishMonth == HebrewMonth.ADAR_II) {
                     if (jewishDayOfMonth == 1) {
                         return Parsha.SHKALIM
                     }
@@ -707,7 +680,7 @@ class JewishCalendar : JewishDate {
                         return Parsha.HACHODESH
                     }
                 }
-                if (hebrewLocalDate.month == HebrewMonth.NISSAN) {
+                if (jewishMonth == HebrewMonth.NISSAN) {
                     if (jewishDayOfMonth == 1) {
                         return Parsha.HACHODESH
                     }
@@ -715,7 +688,7 @@ class JewishCalendar : JewishDate {
                         return Parsha.HAGADOL
                     }
                 }
-                if (hebrewLocalDate.month == HebrewMonth.AV) {
+                if (jewishMonth == HebrewMonth.AV) {
                     if (jewishDayOfMonth in 4..9) {
                         return Parsha.CHAZON
                     }
@@ -723,7 +696,7 @@ class JewishCalendar : JewishDate {
                         return Parsha.NACHAMU
                     }
                 }
-                if (hebrewLocalDate.month == HebrewMonth.TISHREI) {
+                if (jewishMonth == HebrewMonth.TISHREI) {
                     if (jewishDayOfMonth in 3..8) {
                         return Parsha.SHUVA
                     }
@@ -754,8 +727,8 @@ class JewishCalendar : JewishDate {
     val yomTovIndex: Int
         get() {
             val day = jewishDayOfMonth
-            val dayOfWeek = gregorianLocalDate.dayOfWeek
-            return when (hebrewLocalDate.month) {
+            val dayOfWeek = this.dayOfWeek
+            return when (jewishMonth) {
                 HebrewMonth.NISSAN -> {
                     when {
                         day == 14 -> EREV_PESACH
@@ -1044,6 +1017,7 @@ class JewishCalendar : JewishDate {
                             13 -> if (dayOfWeek !in DayOfWeek.FRIDAY..DayOfWeek.SATURDAY) FAST_OF_ESTHER else NO_HOLIDAY
                             14 -> PURIM
                             15 -> SHUSHAN_PURIM
+                            16 -> if (dayOfWeek == DayOfWeek.SUNDAY) PURIM_MESHULASH else NO_HOLIDAY
                             else -> NO_HOLIDAY
                         }
                     } else { // else if a leap year
@@ -1062,6 +1036,7 @@ class JewishCalendar : JewishDate {
                         13 -> if (dayOfWeek != DayOfWeek.FRIDAY && dayOfWeek != DayOfWeek.SATURDAY) FAST_OF_ESTHER else NO_HOLIDAY
                         14 -> PURIM
                         15 -> SHUSHAN_PURIM
+                        16 -> if (dayOfWeek == DayOfWeek.SUNDAY) PURIM_MESHULASH else NO_HOLIDAY
                         else -> NO_HOLIDAY
                     }
                 }
@@ -1087,19 +1062,11 @@ class JewishCalendar : JewishDate {
     val isYomTov: Boolean
         get() {
             val holidayIndex = yomTovIndex
-            if (
-                (
-                        isErevYomTov && (
-                                holidayIndex != HOSHANA_RABBA ||
-                                        (holidayIndex == CHOL_HAMOED_PESACH && jewishDayOfMonth != 20)
-                                )
-                        ) ||
-                (isTaanis && holidayIndex != YOM_KIPPUR) ||
-                (holidayIndex == ISRU_CHAG)
-            ) {
-                return false
-            }
-            return yomTovIndex != -1
+            if (isErevYomTov && holidayIndex != HOSHANA_RABBA && holidayIndex != CHOL_HAMOED_PESACH ||
+                isTaanis && holidayIndex != YOM_KIPPUR ||
+                holidayIndex == ISRU_CHAG
+            ) return false
+            return holidayIndex != NO_HOLIDAY
         }
 
     /**
@@ -1125,7 +1092,11 @@ class JewishCalendar : JewishDate {
      * @return if the day is a *Yom Tov* that is *assur bemlacha* or *Shabbos*
      */
     val isAssurBemelacha: Boolean
-        get() = gregorianLocalDate.dayOfWeek == DayOfWeek.SATURDAY || isYomTovAssurBemelacha
+        get() = dayOfWeek == DayOfWeek.SATURDAY || isYomTovAssurBemelacha
+
+    /** Whether the day is *assur bemelacha*, but not the next one: *melacha* is permitted after *tzais*. */
+    val isTonightMutarBemelacha: Boolean
+        get() = isAssurBemelacha && !copy().apply { plusDays(1) }.isAssurBemelacha
 
     /**
      * Returns true if the day has candle lighting. This will return true on *Erev Shabbos*, *Erev Yom Tov*, the
@@ -1148,7 +1119,7 @@ class JewishCalendar : JewishDate {
      * @see hasCandleLighting
      */
     val isTomorrowShabbosOrYomTov: Boolean
-        get() = gregorianLocalDate.dayOfWeek == DayOfWeek.FRIDAY || isErevYomTov || isErevYomTovSheni
+        get() = dayOfWeek == DayOfWeek.FRIDAY || isErevYomTov || isErevYomTovSheni
 
     /**
      * Returns true if the day is the second day of *Yom Tov*. This impacts the second day of *Rosh Hashana* everywhere and
@@ -1157,13 +1128,13 @@ class JewishCalendar : JewishDate {
      * @return  if the day is the second day of *Yom Tov*.
      */
     val isErevYomTovSheni: Boolean
-        get() = (hebrewLocalDate.month == HebrewMonth.TISHREI && jewishDayOfMonth == 1) ||
+        get() = (jewishMonth == HebrewMonth.TISHREI && jewishDayOfMonth == 1) ||
                 (
                         !inIsrael && (
                                 (
-                                        (hebrewLocalDate.month == HebrewMonth.NISSAN && (jewishDayOfMonth == 15 || jewishDayOfMonth == 21)) ||
-                                                (hebrewLocalDate.month == HebrewMonth.TISHREI && (jewishDayOfMonth == 15 || jewishDayOfMonth == 22)) ||
-                                                (hebrewLocalDate.month == HebrewMonth.SIVAN && jewishDayOfMonth == 6)
+                                        (jewishMonth == HebrewMonth.NISSAN && (jewishDayOfMonth == 15 || jewishDayOfMonth == 21)) ||
+                                                (jewishMonth == HebrewMonth.TISHREI && (jewishDayOfMonth == 15 || jewishDayOfMonth == 22)) ||
+                                                (jewishMonth == HebrewMonth.SIVAN && jewishDayOfMonth == 6)
                                         )
                                 )
                         )
@@ -1175,7 +1146,7 @@ class JewishCalendar : JewishDate {
      * @return if the current day is *Aseres Yemei Teshuvah*
      */
     val isAseresYemeiTeshuva: Boolean
-        get() = hebrewLocalDate.month == HebrewMonth.TISHREI && jewishDayOfMonth <= 10
+        get() = jewishMonth == HebrewMonth.TISHREI && jewishDayOfMonth <= 10
 
     /**
      * Returns true if the current day is *Pesach* (either  the *Yom Tov* of *Pesach* or*Chol Hamoed Pesach*).
@@ -1343,7 +1314,7 @@ class JewishCalendar : JewishDate {
      */
     val isErevRoshChodesh: Boolean
         get() = // Erev Rosh Hashana is not Erev Rosh Chodesh.
-            jewishDayOfMonth == 29 && hebrewLocalDate.month != HebrewMonth.ELUL
+            jewishDayOfMonth == 29 && jewishMonth != HebrewMonth.ELUL
 
     /**
      * Returns true if the current day is *Yom Kippur Katan*. Returns false for *Erev Rosh Hashana*,
@@ -1355,8 +1326,8 @@ class JewishCalendar : JewishDate {
      */
     val isYomKippurKatan: Boolean
         get() {
-            val dayOfWeek = gregorianLocalDate.dayOfWeek
-            val month = hebrewLocalDate.month
+            val dayOfWeek = this.dayOfWeek
+            val month = jewishMonth
             val day = jewishDayOfMonth
             return when {
                 month == HebrewMonth.ELUL || month == HebrewMonth.TISHREI || month == HebrewMonth.KISLEV || month == HebrewMonth.NISSAN -> false
@@ -1376,8 +1347,8 @@ class JewishCalendar : JewishDate {
      */
     val isBeHaB: Boolean
         get() {
-            val dayOfWeek = gregorianLocalDate.dayOfWeek
-            val month = hebrewLocalDate.month
+            val dayOfWeek = this.dayOfWeek
+            val month = jewishMonth
             val day = jewishDayOfMonth
             return (month == HebrewMonth.CHESHVAN || month == HebrewMonth.IYAR) &&
                     (
@@ -1412,9 +1383,9 @@ class JewishCalendar : JewishDate {
     val isTaanisBechoros: Boolean
         get() {
             val day = jewishDayOfMonth
-            val dayOfWeek = gregorianLocalDate.dayOfWeek
+            val dayOfWeek = this.dayOfWeek
             // on 14 Nissan unless that is Shabbos where the fast is moved back to Thursday
-            return hebrewLocalDate.month == HebrewMonth.NISSAN && (
+            return jewishMonth == HebrewMonth.NISSAN && (
                     (day == 14 && dayOfWeek != DayOfWeek.SATURDAY) ||
                             (day == 12 && dayOfWeek == DayOfWeek.THURSDAY)
                     )
@@ -1429,7 +1400,7 @@ class JewishCalendar : JewishDate {
     val dayOfChanukah: Int
         get() =
             if (isChanukah)
-                if (hebrewLocalDate.month == HebrewMonth.KISLEV) jewishDayOfMonth - 24
+                if (jewishMonth == HebrewMonth.KISLEV) jewishDayOfMonth - 24
                 else /*teves*/ if (isKislevShort) jewishDayOfMonth + 5 else jewishDayOfMonth + 6
             else -1
 
@@ -1457,13 +1428,20 @@ class JewishCalendar : JewishDate {
             else yomTovIndex == PURIM
 
     /**
+     * Whether the day is *Purim Meshulash*, the Sunday after a *Shushan Purim* on *Shabbos*: the *mitzvos* of the *Purim* of
+     * the cities *mukaf choma* are then spread over three days, and the *seudah* is on this one.
+     */
+    val isPurimMeshulash: Boolean
+        get() = yomTovIndex == PURIM_MESHULASH
+
+    /**
      * Returns if the day is Rosh Chodesh. Rosh Hashana will return false
      *
      * @return true if it is Rosh Chodesh. Rosh Hashana will return false
      */
     val isRoshChodesh: Boolean
         get() = // Rosh Hashana is not rosh chodesh. Elul never has 30 days
-            (jewishDayOfMonth == 1 && hebrewLocalDate.month != HebrewMonth.TISHREI) || jewishDayOfMonth == 30
+            (jewishDayOfMonth == 1 && jewishMonth != HebrewMonth.TISHREI) || jewishDayOfMonth == 30
 
     /**
      * Returns if the day is *Shabbos* and Sunday is *Rosh Chodesh* and the *haftorah* of Machar Chodesh is read.
@@ -1472,7 +1450,7 @@ class JewishCalendar : JewishDate {
      * @todo There is more to tweak in this method (it does not cover all cases and opinions), and it may be removed.
      */
     val isMacharChodesh: Boolean
-        get() = gregorianLocalDate.dayOfWeek == DayOfWeek.SATURDAY && (jewishDayOfMonth == 30 || jewishDayOfMonth == 29)
+        get() = dayOfWeek == DayOfWeek.SATURDAY && (jewishDayOfMonth == 30 || jewishDayOfMonth == 29)
 
     /**
      * Returns if the day is *Shabbos Mevorchim*.
@@ -1480,10 +1458,10 @@ class JewishCalendar : JewishDate {
      * @return true if it is *Shabbos Mevorchim*.
      */
     val isShabbosMevorchim: Boolean
-        get() = gregorianLocalDate.dayOfWeek == DayOfWeek.SATURDAY &&
+        get() = dayOfWeek == DayOfWeek.SATURDAY &&
                 jewishDayOfMonth >= 23 &&
                 jewishDayOfMonth <= 29 &&
-                hebrewLocalDate.month != HebrewMonth.ELUL
+                jewishMonth != HebrewMonth.ELUL
     // if Sivan and before Shavuos// if Iyar// not a day of the Omer
 
     // if Nissan and second day of Pesach and on
@@ -1494,7 +1472,7 @@ class JewishCalendar : JewishDate {
      */
     val dayOfOmer: Int
         get() {
-            val month = hebrewLocalDate.month
+            val month = jewishMonth
             val day = jewishDayOfMonth
 
             // if Nissan and second day of Pesach and on
@@ -1510,48 +1488,37 @@ class JewishCalendar : JewishDate {
      */
     val isTishaBav: Boolean
         get() = yomTovIndex == TISHA_BEAV
-    // Har Habayis longitude
 
-    // The raw molad Date (point in time) must be generated using standard time. Using "Asia/Jerusalem" timezone will result in the time
-    // being incorrectly off by an hour in the summer due to DST. Proper adjustment for the actual time in DST will be done by the date
-    // formatter class used to display the Date.
-    // subtract local time difference of 20.94 minutes (20 minutes and 56.496 seconds) to get to Standard time
-// Har Habayis latitude
     /**
      * Returns the *molad* in Standard Time in Yerushalayim as a Date. The traditional calculation uses local time.
      * This method subtracts 20.94 minutes (20 minutes and 56.496 seconds) from the local time (of *Har Habayis*
      * with a longitude of 35.2354 is 5.2354 away from the %15 timezone longitude) to get to standard time. This
-     * method intentionally uses standard time and not daylight savings time. Java (TODO correct for Kotlin) will implicitly format the time to the
-     * default (or set) Timezone.
+     * method intentionally uses standard time and not daylight savings time.
      *
      * @return the Date representing the moment of the *molad* in Yerushalayim standard time (GMT + 2)
      */
     val moladAsInstant: Instant
         get() {
-            val molad = super.molad
-            val locationName = "Jerusalem, Israel"
-            val latitude = 31.778 // Har Habayis latitude
-            val longitude = 35.2354 // Har Habayis longitude
-
-            // The raw molad Instant (point in time) must be generated using standard time. Using "Asia/Jerusalem" timezone will result in the time
-            // being incorrectly off by an hour in the summer due to DST. Proper adjustment for the actual time in DST will be done by the date
-            // formatter class used to display the Instant.
-            val yerushalayimStandardTZ = TimeZone.of("Etc/GMT+2")
-            val geo = GeoLocation(locationName, latitude, longitude, yerushalayimStandardTZ)
-            val localDate = molad.gregorianLocalDate
-            val moladSeconds = molad.moladChalakim * 10 / 3.0
-            return LocalDateTime(
-                localDate,
-                LocalTime(
-                    molad.moladHours,
-                    molad.moladMinutes,
-                    moladSeconds.toInt(),
-                    (1000 * (moladSeconds - moladSeconds.toInt())).toInt().milliseconds.inWholeNanoseconds.toInt()
-                )
+            val molad = molad
+            val moladSeconds = molad.moladChalakim * 10.0 / 3.0
+            val seconds = moladSeconds.toInt()
+            return instantInJerusalem(
+                molad.absDate,
+                molad.moladHours * 3600 + molad.moladMinutes * 60 + seconds,
+                ((moladSeconds - seconds) * 1_000_000_000).toInt(),
+                isLocalMeanTime = true,
             )
-                .toInstant(yerushalayimStandardTZ)
-                .plus((-1 * geo.localMeanTimeOffset.toInt()).milliseconds) // subtract local time difference of 20.94 minutes (20 minutes and 56.496 seconds) to get to Standard time
-        }// 3 days after the molad
+        }
+
+    /**
+     * The instant at which it is [seconds] into the day of [absDate] in *Yerushalayim*, in standard time (GMT+2) or in the
+     * local mean time of *Har Habayis*, that is 20 minutes and 56.496 seconds ahead of it.
+     */
+    private fun instantInJerusalem(absDate: Int, seconds: Int, nanos: Int, isLocalMeanTime: Boolean): Instant {
+        val utcSeconds = (absDate - ABS_DATE_OF_EPOCH_DAY_0) * 86400.0 + seconds - 2 * 3600
+        return if (isLocalMeanTime) Instant.fromEpochSeconds((utcSeconds - (20 * 60 + 56)).toLong(), nanos - 496_000_000)
+        else Instant.fromEpochSeconds(utcSeconds.toLong(), nanos)
+    }
 
     /**
      * Returns the earliest time of *Kiddush Levana* calculated as 3 days after the molad. This method returns the time
@@ -1560,8 +1527,8 @@ class JewishCalendar : JewishDate {
      *
      * @return the Date representing the moment 3 days after the molad.
      *
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getTchilasZmanKidushLevana3Days
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getTchilasZmanKidushLevana3Days
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getTchilasZmanKidushLevana3Days
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getTchilasZmanKidushLevana3Days
      */
     val tchilasZmanKidushLevana3Days: Instant
         get() = moladAsInstant + 3.days// 3 days after the molad
@@ -1574,8 +1541,8 @@ class JewishCalendar : JewishDate {
      *
      * @return the Date representing the moment 7 days after the molad.
      *
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getTchilasZmanKidushLevana7Days
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getTchilasZmanKidushLevana7Days
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getTchilasZmanKidushLevana7Days
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getTchilasZmanKidushLevana7Days
      */
     val tchilasZmanKidushLevana7Days: Instant
         get() = moladAsInstant + 7.days //7 days after the molad
@@ -1591,8 +1558,8 @@ class JewishCalendar : JewishDate {
      * @return the Date representing the moment halfway between *molad* and *molad*.
      *
      * @see sofZmanKidushLevana15Days
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getSofZmanKidushLevanaBetweenMoldos
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getSofZmanKidushLevanaBetweenMoldos
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getSofZmanKidushLevanaBetweenMoldos
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getSofZmanKidushLevanaBetweenMoldos
      */
     val sofZmanKidushLevanaBetweenMoldos: Instant
         /* add half the time between molad and molad (half of 29 days, 12 hours and 793 chalakim (44 minutes, 3.3
@@ -1613,8 +1580,8 @@ class JewishCalendar : JewishDate {
      *
      * @return the Date representing the moment 15 days after the *molad*.
      * @see sofZmanKidushLevanaBetweenMoldos
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getSofZmanKidushLevana15Days
-     * @see com.kosherjava.zmanim.ComplexZmanimCalendar.getSofZmanKidushLevana15Days
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getSofZmanKidushLevana15Days
+     * @see com.kosherjava.zmanim.ComprehensiveZmanimCalendar.getSofZmanKidushLevana15Days
      */
     val sofZmanKidushLevana15Days: Instant
         get() = moladAsInstant + 15.days //15 days after the molad. Must be added as hours, not days, to avoid DST/ST crossover issues. However, as of kotlinx-datetime version 0.4.0, it converts it to seconds/nanoseconds, so it should be fine.
@@ -1662,14 +1629,43 @@ class JewishCalendar : JewishDate {
         get() {
             // Days since Rosh Hashana year 1. Add 1/2 day as the first tekufas tishrei was 9 hours into the day. This allows all
             // 4 years of the secular leap year cycle to share 47 days. Truncate 47D and 9H to 47D for simplicity.
-            val days: Double =
-                getJewishCalendarElapsedDays(hebrewLocalDate.year) + (daysSinceStartOfJewishYear - 1) + 0.5
+            val days = getJewishCalendarElapsedDays(year) + (daysSinceStartOfJewishYear - 1) + 0.5
             // days of completed solar years
-            val solar: Double = (hebrewLocalDate.year - 1) * 365.25
+            val solar = (year - 1) * 365.25
             return floor(days - solar).toInt()
-        }// When starting on Sunday, it can be the start date or delayed from Shabbos
-    // keep the compiler happy
-//Not recited on Friday night// The 7th Cheshvan can't occur on Shabbos, so always return true for 7 Cheshvan
+        }
+
+    /** The days from *Tekufas Tishrei* to the next evening, in the solar year of 365.25 days of *Shmuel*. */
+    private val daysSinceTekufasTishrei: Double
+        get() = (getJewishCalendarElapsedDays(year) + daysSinceStartOfJewishYear + INITIAL_TEKUFA_OFFSET - 1) % 365.25
+
+    /** The *tekufa* that occurs on this Jewish day, from 0 for *Tishrei* to 3 for *Tammuz*, or -1. */
+    internal val tekufaIndex: Int
+        get() {
+            val days = daysSinceTekufasTishrei
+            val daysSinceTekufa = days % DAYS_PER_TEKUFA
+            return if (daysSinceTekufa > 0 && daysSinceTekufa <= 1) (days / DAYS_PER_TEKUFA).toInt() else -1
+        }
+
+    /**
+     * The time of the *tekufa*, the season according to *Shmuel*, that occurs on this Jewish day, from the evening before, or
+     * null if there is none. A *tekufa* is every 91 days and 7.5 hours.
+     *
+     * @param useLocalMeanTime whether the *tekufa* is in the local mean time of *Yerushalayim*, that is 20 minutes and 56.496
+     * seconds earlier than in the standard time, GMT+2. There are different opinions.
+     */
+    fun getTekufaAsInstant(useLocalMeanTime: Boolean): Instant? {
+        if (tekufaIndex == -1) return null
+        val hoursOfJewishDay = (1 - daysSinceTekufasTishrei % DAYS_PER_TEKUFA) * 24 % 24
+        var hours = hoursOfJewishDay - 6 // the Jewish day starts at 6:00 PM
+        var date = absDate
+        if (hours < 0) {
+            hours += 24
+            date--
+        }
+        val minutes = ((hours - hours.toInt()) * 60).toInt()
+        return instantInJerusalem(date, hours.toInt() * 3600 + minutes * 60, 0, useLocalMeanTime)
+    }
 
     /**
      * Returns true if the current day is *Isru Chag*. The method returns true for the day following *Pesach*
@@ -1687,37 +1683,50 @@ class JewishCalendar : JewishDate {
      */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is JewishCalendar) return false
-        return gregorianLocalDate == other.gregorianLocalDate && inIsrael == other.inIsrael
+        return other is JewishCalendar && absDate == other.absDate && inIsrael == other.inIsrael
     }
 
     /**
      * Overrides [Object.hashCode].
      * @see Object.hashCode
      */
-    override fun hashCode(): Int {
-        var result = 17
-        result =
-            37 * result + this::class.hashCode() // needed or this and subclasses will return identical hash
-        result += (37 * result) + gregorianLocalDate.hashCode() + (if (inIsrael) 1 else 3)
-        return result
+    override fun hashCode(): Int = 31 * absDate + inIsrael.hashCode()
+
+    /** A copy of the date, with its settings. */
+    override fun copy(): JewishCalendar = JewishCalendar(this)
+
+    private constructor(other: JewishCalendar) : super(other) {
+        copySettingsFrom(other)
+    }
+
+    private fun copySettingsFrom(other: JewishCalendar): JewishCalendar {
+        inIsrael = other.inIsrael
+        isMukafChoma = other.isMukafChoma
+        isUseModernHolidays = other.isUseModernHolidays
+        return this
     }
 
     fun copy(
-        jewishYear: Long = this.hebrewLocalDate.year,
-        jewishMonth: Int = this.hebrewLocalDate.month.value,
+        jewishYear: Long = this.jewishYear,
+        jewishMonth: Int = this.jewishMonth.value,
         jewishDayOfMonth: Int = this.jewishDayOfMonth,
         inIsrael: Boolean = this.inIsrael,
-    ): JewishCalendar = JewishCalendar(jewishYear, jewishMonth, jewishDayOfMonth, inIsrael)
+    ): JewishCalendar = JewishCalendar(jewishYear, jewishMonth, jewishDayOfMonth)
+        .copySettingsFrom(this).also { it.inIsrael = inIsrael }
 
     fun copy(
-        jewishYear: Long = this.hebrewLocalDate.year,
-        jewishMonth: HebrewMonth = this.hebrewLocalDate.month,
+        jewishYear: Long = this.jewishYear,
+        jewishMonth: HebrewMonth = this.jewishMonth,
         jewishDayOfMonth: Int = this.jewishDayOfMonth,
         inIsrael: Boolean = this.inIsrael,
-    ): JewishCalendar = JewishCalendar(jewishYear, jewishMonth, jewishDayOfMonth, inIsrael)
+    ): JewishCalendar = JewishCalendar(jewishYear, jewishMonth, jewishDayOfMonth)
+        .copySettingsFrom(this).also { it.inIsrael = inIsrael }
 
     companion object {
+        /** The days from the first *Tekufas Tishrei* to the *molad tohu*. */
+        private const val INITIAL_TEKUFA_OFFSET = 12.625
+        private const val DAYS_PER_TEKUFA = 91.3125
+
         /** value returned by [yomTovIndex] to indicate no holiday. */
         const val NO_HOLIDAY = -1
 
@@ -1853,6 +1862,9 @@ class JewishCalendar : JewishDate {
          */
         const val BEHAB = 37
 
+        /** The Sunday after a *Shushan Purim* on *Shabbos*. See [isPurimMeshulash]. */
+        const val PURIM_MESHULASH = 38
+
         /* maybe this will be useful some day...
         val holidays = intArrayOf(
             EREV_PESACH,
@@ -1892,6 +1904,7 @@ class JewishCalendar : JewishDate {
             ISRU_CHAG,
             YOM_KIPPUR_KATAN,
             BEHAB,
+            PURIM_MESHULASH,
         )*/
 
         /**

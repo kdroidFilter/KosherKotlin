@@ -16,6 +16,8 @@ commonMain {
 
 > **Versions 3.0.0 to 3.0.5 are withdrawn. Do not use them: use 4.0.0 or later.**
 
+Version 5.0 follows KosherJava 3.1, and has its names: see [Upgrading to 5.0](zmanim/UPGRADING_TO_5.md).
+
 Note for JS/WASM: ensure IANA time zone data is available in your app (e.g., via `@js-joda/timezone`).
 
 
@@ -34,7 +36,7 @@ val geo = io.github.kdroidfilter.kosherkotlin.util.GeoLocation(
 
 val ac = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar(geo)
 val date = kotlinx.datetime.LocalDate(2025, 8, 18)
-ac.localDateTime = kotlinx.datetime.LocalDateTime(date, kotlinx.datetime.LocalTime(12, 0))
+ac.localDate = date
 
 val sunrise = ac.sunrise
 println(sunrise?.toLocalDateTime(tz)?.time)
@@ -53,14 +55,12 @@ val tz = geo.timeZone
 val f = io.github.kdroidfilter.kosherkotlin.ZmanDescriptionFormatter()
 
 listOf(
-    zc.alosHashachar,
-    zc.sunrise,
-    zc.chatzos,
+    zc.alos16Point1Degrees,
+    zc.chatzosHayom,
     zc.sofZmanShmaGRA,
     zc.sofZmanTfilaGRA,
-    zc.plagHamincha,
-    zc.sunset,
-    zc.tzais
+    zc.plagHaminchaGRA,
+    zc.tzaisGeonim8Point5Degrees
 ).forEach { z ->
     val label = f.formatShortDescription(z, includeElevationDescription = false)
     println("$label -> ${z.formatted(tz)}")
@@ -70,12 +70,12 @@ listOf(
 Tip: Zman.DateBased.momentOfOccurrence can be null (e.g., at extreme latitudes). Always handle N/A.
 
 
-## More power: ComplexZmanimCalendar
+## More power: ComprehensiveZmanimCalendar
 
-Need more opinions (degrees/offsets, alternate day definitions)? Use ComplexZmanimCalendar.
+Need more opinions (degrees/offsets, alternate day definitions)? Use ComprehensiveZmanimCalendar.
 ```kotlin
-val czc = io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar(geo)
-czc.localDateTime = zc.localDateTime
+val czc = io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar(geo)
+czc.localDate = zc.localDate
 
 // Example: list everything it offers
 for (z in czc.allZmanim) {
@@ -99,7 +99,7 @@ val jc = io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishCalendar(date,
 val hdf = io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewDateFormatter()
 
 println(hdf.format(jc))        // Hebrew date
-println(hdf.formatParsha(jc))  // Weekly parsha (if any)
+println(hdf.formatParshah(jc))  // Weekly parsha (if any)
 println(hdf.formatYomTov(jc))  // Yom Tov name (if any)
 println(hdf.formatOmer(jc))    // Omer (in season)
 ```
@@ -110,12 +110,12 @@ Learn more: the Hebrew calendar guide explains all features and edge cases:
 
 ## Time zones, astronomy, and precision
 
-All sun calculations run through `AstronomicalCalendar`, with NOAA as the default calculator.
+All sun calculations run through `AstronomicalCalendar`, with NOAA as the default calculator. `SPACalculator` (NREL) and `MeeusCalculator` are the most precise ones.
 - Convert Instants to local time with your GeoLocation’s TimeZone: `instant.toLocalDateTime(tz)`.
 - Sea‑level vs elevation:
   - Visual sunrise/sunset often include elevation adjustments.
   - Light‑level phenomena (twilights, degree offsets) typically use sea‑level.
-- Antimeridian crossing is internally handled for dating via `GeoLocation.antimeridianAdjustment`.
+- Antimeridian crossing is internally handled for dating via `GeoLocation.getAntimeridianAdjustment`.
 
 Learn more: 
 - Astronomical calendar guide: zmanim/ASTRONOMICAL_CALENDAR.md
@@ -127,7 +127,7 @@ Learn more:
 1) Minimal
 ```kotlin
 // Sunrise today at my place
-println(io.github.kdroidfilter.kosherkotlin.ZmanimCalendar(geo).sunrise.momentOfOccurrence?.toLocalDateTime(geo.timeZone)?.time)
+println(io.github.kdroidfilter.kosherkotlin.ZmanimCalendar(geo).sunrise?.toLocalDateTime(geo.timeZone)?.time)
 ```
 
 2) Core day plan
@@ -140,16 +140,16 @@ for (z in io.github.kdroidfilter.kosherkotlin.ZmanimCalendar(geo).allZmanim) {
 
 3) Opinions and degrees
 ```kotlin
-val czc = io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar(geo)
+val czc = io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar(geo)
 val tzais161 = czc.getSunsetOffsetByDegrees(
-    io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.ASTRONOMICAL_ZENITH - 16.1
+    io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.GEOMETRIC_ZENITH + 16.1
 )
 println(tzais161?.toLocalDateTime(geo.timeZone)?.time)
 ```
 
 4) Integrate Hebrew calendar
 ```kotlin
-val today = zc.localDateTime.date
+val today = zc.localDate
 val jc = io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishCalendar(today, isInIsrael = false)
 println(io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewDateFormatter().format(jc))
 ```
@@ -160,7 +160,7 @@ println(io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewDateFormatter()
 - High‑level Zmanim (ZmanimCalendar, Zman, ZmanDescriptionFormatter): zmanim/ZMANIM_CALENDAR.md
 - Astronomical layer (sunrise/sunset/twilight/noon, zeniths, UTC helpers): zmanim/ASTRONOMICAL_CALENDAR.md
 - Hebrew calendar utilities (JewishCalendar, HebrewDateFormatter, TefilaRules, Daf Yomi): zmanim/HEBREW_CALENDAR.md
-- Utilities (GeoLocation, NOAACalculator, SunTimesCalculator, DateUtils, Time): zmanim/UTIL.md
+- Utilities (GeoLocation, NOAACalculator, SPACalculator, MeeusCalculator, DateUtils): zmanim/UTIL.md
 - API docs (generated KDoc): https://kdroidfilter.github.io/KosherKotlin/
 - WASM demo: https://kdroidfilter.github.io/KosherKotlin/app/
 
@@ -169,6 +169,15 @@ println(io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewDateFormatter()
 
 - app/composeApp: Luach, a Compose Multiplatform app (Metro DI, MVVM/MVI) showing zmanim, the Hebrew month, festivals and daf yomi for a chosen location.
 - app/terminalApp: a simple CLI using the commonMain APIs.
+
+
+## Identical to KosherJava, on every target
+
+`commonTest` compares the *zmanim*, the calendar, the *tefila* rules, the date arithmetic and the Hebrew formatting with the results of KosherJava 3.1.0, on the JVM, JavaScript, Wasm and native. The *zmanim* are the same to the microsecond.
+
+```
+./gradlew :zmanim:jvmTest :zmanim:jsBrowserTest :zmanim:wasmJsBrowserTest :zmanim:linuxX64Test
+```
 
 
 ## Status and goals

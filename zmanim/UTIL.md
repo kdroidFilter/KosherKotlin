@@ -29,10 +29,11 @@ The package io.github.kdroidfilter.kosherkotlin.util includes:
 - GeoLocation: A rich location object with latitude, longitude, elevation, TimeZone, and a friendly name. Includes distance/bearing utilities.
 - Location: A lightweight coordinate holder (optionally with elevation, accuracy, timestamp, TimeZone, and name) for platforms that can’t always provide full metadata.
 - AstronomicalCalculator: Base astronomical helpers (UTC sunrise, sunset, and solar noon; zenith and elevation adjustments; rad/deg conversion).
-- NOAACalculator: A concrete calculator based on NOAA/Jean Meeus algorithms; also provides solar position helpers.
+- NOAACalculator: The default calculator, based on the NOAA algorithms; also provides solar position helpers.
+- SPACalculator: The Solar Position Algorithm of the NREL, the most precise one.
+- MeeusCalculator: The algorithms of Jean Meeus, about as precise.
 - SunTimesCalculator: A USNO-style implementation for sunrise/sunset/noon using a simplified model.
 - DateUtils: Helpers such as getJulianDay(LocalDate) and a LocalDate.now() convenience.
-- Time: A numeric time container for hours/minutes/seconds/millis (useful for durations like shaah zmanis).
 - WeekFormat: Minimal day-of-week formatters for LocalDate (short and long names).
 
 
@@ -65,16 +66,16 @@ val location = io.github.kdroidfilter.kosherkotlin.util.GeoLocation(
 val date = kotlinx.datetime.LocalDate(2025, 5, 1)
 val calc = io.github.kdroidfilter.kosherkotlin.util.NOAACalculator()
 
-// Typical civil sunrise/sunset uses a zenith around 90.833 degrees.
-val zenith = 90.833
-val sunriseUtcMinutes = calc.getUTCSunrise(date, location, zenith, adjustForElevation = true)
-val sunsetUtcMinutes  = calc.getUTCSunset(date, location, zenith, adjustForElevation = true)
+// The calculator adds the refraction and the radius of the sun to the geometric zenith.
+val zenith = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.GEOMETRIC_ZENITH
+val sunriseUtcHours = calc.getUTCSunrise(date, location, zenith, adjustForElevation = true)
+val sunsetUtcHours  = calc.getUTCSunset(date, location, zenith, adjustForElevation = true)
 ```
 
 - Format day-of-week with WeekFormat:
 
 ```kotlin
-val today = kotlinx.datetime.Clock.System.todayIn(tz)
+val today = kotlin.time.Clock.System.todayIn(tz)
 val longName  = io.github.kdroidfilter.kosherkotlin.util.WeekFormat.long.format(today)
 val shortName = io.github.kdroidfilter.kosherkotlin.util.WeekFormat.short.format(today)
 ```
@@ -90,13 +91,13 @@ val jd = io.github.kdroidfilter.kosherkotlin.util.DateUtils.getJulianDay(date)
 
 ### GeoLocation
 
-A data class modeling a physical place and its time zone.
+A class modeling a physical place and its time zone.
 
 Key properties and invariants:
 - timeZone: kotlinx.datetime.TimeZone tied to the location.
 - locationName: display-friendly name.
 - latitude: degrees in [-90, +90]; negative values south of the equator.
-- longitude: degrees in [-180, +180]; negative values east of the Prime Meridian (note this historical convention in code comments). Always verify your sign.
+- longitude: degrees in [-180, +180]; negative values west of the Prime Meridian.
 - elevation: meters above sea level. NaN and Infinity rejected.
 
 Constructors:
@@ -140,25 +141,28 @@ Low-level computational helpers used by higher-level calendars. Exposes UTC-base
 - getUTCSunset(date, geoLocation, zenith, adjustForElevation): Double
 - getUTCNoon(date, geoLocation): Double
 - getElevationAdjustment(elevation): Double
-- adjustZenith(zenith, elevation): Double
 - toDegrees(rad): Double, toRadians(deg): Double
 
-Return values for sunrise/sunset/noon are minutes from 00:00 UTC on that date.
+Return values for sunrise/sunset/noon are hours from 00:00 UTC on that date.
 
 
 ### NOAACalculator
 
-A concrete implementation based on NOAA/Jean Meeus. In addition to sunrise/sunset/noon, it includes functions for:
-- Solar declination, equation of time
-- Hour angles at sunrise/sunset
-- Solar elevation/azimuth for a given LocalDateTime
+The default implementation, based on NOAA/Jean Meeus. In addition to sunrise/sunset/noon, it calculates:
+- Solar midnight, and the time at which the sun is at a given azimuth
+- Solar elevation/azimuth at a given Instant
 
 Use this for accurate civil sunrise/sunset or when solar position is needed.
 
 
-### SunTimesCalculator
+### SPACalculator and MeeusCalculator
 
-A USNO-style model that computes sunrise/sunset/noon with a simpler approach. Suitable for comparative purposes and environments where the NOAA approach is not required.
+They follow the full planetary theory (VSOP87), and agree with one another to within a few seconds. They take more time than NOAACalculator, which is itself within a few seconds of them.
+
+
+### SunTimesCalculator (deprecated)
+
+A USNO-style model with a simpler approach. It is far less accurate than the others, for no gain in speed.
 
 
 ### DateUtils
@@ -167,19 +171,11 @@ A USNO-style model that computes sunrise/sunset/noon with a simpler approach. Su
 - LocalDate.now(): LocalDate — convenience for the system default time zone.
 
 
-### Time
-
-A numeric time container used in parts of the API to represent durations like a temporal hour.
-
-- Constructors from millis (Int or Double) convert to hours/minutes/seconds/millis and preserve negativity.
-- time: Double — returns total milliseconds (negative if isNegative).
-
-
 ### WeekFormat
 
 Minimal day-of-week formatting helpers for LocalDate:
-- WeekFormat.long: e.g., "MONDAY"
-- WeekFormat.short: e.g., "MON"
+- WeekFormat.long: e.g., "Monday"
+- WeekFormat.short: e.g., "Mon"
 
 
 ## Common recipes
@@ -204,9 +200,9 @@ fun toGeoLocation(raw: io.github.kdroidfilter.kosherkotlin.util.Location): io.gi
 - Compute civil sunrise/sunset in local time (manual approach):
 
 ```kotlin
-val utcMinutes = calc.getUTCSunrise(date, location, zenith, adjustForElevation = true)
+val utcHours = calc.getUTCSunrise(date, location, zenith, adjustForElevation = true)
 val midnightUtc = kotlinx.datetime.LocalDateTime(date, kotlinx.datetime.LocalTime(0,0)).toInstant(kotlinx.datetime.TimeZone.UTC)
-val sunriseInstant = midnightUtc + kotlin.time.Duration.parse("${utcMinutes}m")
+val sunriseInstant = midnightUtc + utcHours.hours // kotlin.time.Duration.Companion.hours
 val localSunrise = sunriseInstant.toLocalDateTime(location.timeZone)
 ```
 
@@ -226,10 +222,10 @@ val initialBearing = jerusalem.getGeodesicInitialBearing(nyc)
 val finalBearing = jerusalem.getGeodesicFinalBearing(nyc)
 ```
 
-- Adjust a zenith for elevation when computing sunrise/sunset:
+- Find by how many degrees the horizon drops at an elevation (the calculators add it to sunrise/sunset themselves):
 
 ```kotlin
-val adjustedZenith = io.github.kdroidfilter.kosherkotlin.util.AstronomicalCalculator().adjustZenith(90.833, location.elevation)
+val degrees = io.github.kdroidfilter.kosherkotlin.util.NOAACalculator().getElevationAdjustment(location.elevation)
 ```
 
 
@@ -238,7 +234,6 @@ val adjustedZenith = io.github.kdroidfilter.kosherkotlin.util.AstronomicalCalcul
 - Always provide a real IANA TimeZone for GeoLocation. Without it, convert your times explicitly from UTC.
 - JS/WASM: ensure time zone data is available (see project README note about @js-joda/timezone) when converting Instant to local times.
 - Elevation: modest impact on times; only some algorithms use it. When in doubt, use adjustForElevation = true.
-- Longitude sign convention: The legacy comment in GeoLocation mentions negative values east of Greenwich — double-check your data source and ensure consistency when constructing locations.
 
 
 ## Edge cases and caveats
@@ -251,20 +246,20 @@ val adjustedZenith = io.github.kdroidfilter.kosherkotlin.util.AstronomicalCalcul
 ## Performance tips
 
 - Reuse calculator instances if calling repeatedly in tight loops.
-- Prefer NOAA for accuracy; USNO can be faster in some cases but is a simplified model.
+- NOAA is the fastest one with an accuracy of a few seconds. Every calculator caches the last date, so ask for all the times of a day before the next one.
 - Avoid unnecessary conversions between UTC and local time; perform local conversion once at the end.
 
 
 ## Troubleshooting FAQ
 
 - Why do I get NaN from getUTCSunrise? The sun might not rise or set on that date at that latitude (e.g., near the poles), or the zenith is incompatible with that date/location.
-- My local time looks wrong. Ensure you used the correct TimeZone, and remember that the raw results are minutes from 00:00 UTC.
+- My local time looks wrong. Ensure you used the correct TimeZone, and remember that the raw results are hours from 00:00 UTC.
 - Do I need elevation? It refines sunrise/sunset a bit. For sea-level calculations, set elevation to 0 and/or adjustForElevation = false.
-- What zenith should I use? Civil sunrise/sunset typically use 90°50′ (≈90.833). Astronomical twilight uses ~108°, nautical twilight ~102°, civil twilight ~96°.
+- What zenith should I use? Sunrise and sunset use 90°, to which the calculators add the refraction and the radius of the sun (≈90.833). Astronomical twilight uses ~108°, nautical twilight ~102°, civil twilight ~96°.
 
 
 ## Where to go next
 
 - Explore the API docs for io.github.kdroidfilter.kosherkotlin.util.*
-- See how GeoLocation is used by ZmanimCalendar and ComplexZmanimCalendar in this repository.
+- See how GeoLocation is used by ZmanimCalendar and ComprehensiveZmanimCalendar in this repository.
 - Combine these utilities with the hebrewcalendar package to build full daily Jewish information for your app.

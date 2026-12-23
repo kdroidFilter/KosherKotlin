@@ -115,7 +115,7 @@ data class Daf(
         var SUKKAH = "Sukkah"
         var BEITZAH = "Beitzah"
         var ROSH_HASHANA = "Rosh Hashana"
-        var TAANIS = "Ta'anis"
+        var TAANIS = "Taanis"
         var MEGILLAH = "Megillah"
         var MOED_KATAN = "Moed Katan"
         var CHAGIGAH = "Chagigah"
@@ -161,11 +161,12 @@ data class Daf(
         var BIKURIM = "Bikurim"
 
         var masechtosBavliTransliterated: Array<String> = arrayOf(
-            BRACHOS, SHABBOS, ERUVIN, PESACHIM, SHEKALIM,
-            YOMA, SUKKAH, BEITZAH, ROSH_HASHANA, TAANIS, MEGILLAH, MOED_KATAN, CHAGIGAH, YEVAMOS,
-            KESUBOS, NEDARIM, NAZIR, SOTAH, GITIN, KIDDUSHIN, BAVA_KAMMA, BAVA_METZIA, BAVA_BASRA,
-            SANHEDRIN, MAKKOS, SHAVUOS, AVODAH_ZARA, HORIYOS, ZEVACHIM, MENACHOS, CHULLIN, BECHOROS,
-            ARACHIN, TEMURAH, KERISOS, MEILAH, KINNIM, TAMID, MIDOS, NIDDAH
+            "Berachos", "Shabbos", "Eruvin", "Pesachim", "Shekalim", "Yoma", "Sukkah",
+            "Beitzah", "Rosh Hashana", "Taanis", "Megillah", "Moed Katan", "Chagigah", "Yevamos",
+            "Kesubos", "Nedarim", "Nazir", "Sotah", "Gitin", "Kiddushin", "Bava Kamma",
+            "Bava Metzia", "Bava Basra", "Sanhedrin", "Makkos", "Shevuos", "Avodah Zarah", "Horiyos",
+            "Zevachim", "Menachos", "Chullin", "Bechoros", "Arachin", "Temurah", "Kerisos",
+            "Meilah", "Kinnim", "Tamid", "Midos", "Niddah",
         )
 
         /**
@@ -173,12 +174,11 @@ data class Daf(
          */
         val masechtosBavli = listOf(
             "ברכות", "שבת", "עירובין", "פסחים", "שקלים", "יומא", "סוכה",
-            "ביצה", "ראש השנה", "תענית", "מגילה", "מועד קטן", "חגיגה",
-            "יבמות", "כתובות", "נדרים", "נזיר", "סוטה", "גיטין",
-            "קידושין", "בבא קמא", "בבא מציעא", "בבא בתרא", "סנהדרין",
-            "מכות", "שבועות", "עבודה זרה", "הוריות", "זבחים", "מנחות",
-            "חולין", "בכורות", "ערכין", "תמורה", "כריתות", "מעילה",
-            "קינים", "תמיד", "מידות", "נדה"
+            "ביצה", "ראש השנה", "תענית", "מגילה", "מועד קטן", "חגיגה", "יבמות",
+            "כתובות", "נדרים", "נזיר", "סוטה", "גיטין", "קידושין", "בבא קמא",
+            "בבא מציעא", "בבא בתרא", "סנהדרין", "מכות", "שבועות", "עבודה זרה", "הוריות",
+            "זבחים", "מנחות", "חולין", "בכורות", "ערכין", "תמורה", "כריתות",
+            "מעילה", "קינים", "תמיד", "מידות", "נדה",
         )
 
         /**
@@ -191,11 +191,12 @@ data class Daf(
          * See [.getYerushalmiMasechtaTransliterated].
          */
         var yerushalmiMasechtosTransliterated: Array<String> = arrayOf(
-            BRACHOS, PEAH, DEMAI, KILAYIM, SHEVIIS,
-            TERUMOS, MAASROS, MAASER_SHENI, CHALAH, ORLAH, BIKURIM, SHABBOS, ERUVIN, PESACHIM,
-            BEITZAH, ROSH_HASHANA, YOMA, SUKKAH, TAANIS, SHEKALIM, MEGILLAH, CHAGIGAH, MOED_KATAN,
-            YEVAMOS, KESUBOS, SOTAH, NEDARIM, NAZIR, GITIN, KIDDUSHIN, BAVA_KAMMA, BAVA_METZIA,
-            BAVA_BASRA, SHAVUOS, MAKKOS, SANHEDRIN, AVODAH_ZARA, HORIYOS, NIDDAH, "No Daf Today"
+            "Berachos", "Pe'ah", "Demai", "Kilayim", "Shevi'is", "Terumos", "Ma'asros",
+            "Ma'aser Sheni", "Chalah", "Orlah", "Bikurim", "Shabbos", "Eruvin", "Pesachim",
+            "Beitzah", "Rosh Hashanah", "Yoma", "Sukah", "Ta'anis", "Shekalim", "Megilah",
+            "Chagigah", "Moed Katan", "Yevamos", "Kesuvos", "Sotah", "Nedarim", "Nazir",
+            "Gitin", "Kidushin", "Bava Kama", "Bava Metzia", "Bava Basra", "Shevuos", "Makos",
+            "Sanhedrin", "Avodah Zarah", "Horayos", "Nidah", "No Daf Today",
         )
         /**
          * Getter method to allow retrieving the list of Yerushalmi *masechtos*.
@@ -206,13 +207,12 @@ data class Daf(
          * See [.getYerushalmiMasechta].
          */
         val yerushalmiMasechtos = listOf(
-            "ברכות", "פיאה", "דמאי", "כלאים", "שביעית", "תרומות",
-            "מעשרות", "מעשר שני", "חלה", "ערלה", "ביכורים", "שבת",
-            "עירובין", "פסחים", "ביצה", "ראש השנה", "יומא", "סוכה",
-            "תענית", "שקלים", "מגילה", "חגיגה", "מועד קטן", "יבמות",
-            "כתובות", "סוטה", "נדרים", "נזיר", "גיטין", "קידושין",
-            "בבא קמא", "בבא מציעא", "בבא בתרא", "שבועות", "מכות",
-            "סנהדרין", "עבודה זרה", "הוריות", "נידה", "אין דף היום"
+            "ברכות", "פיאה", "דמאי", "כלאים", "שביעית", "תרומות", "מעשרות",
+            "מעשר שני", "חלה", "עורלה", "ביכורים", "שבת", "עירובין", "פסחים",
+            "ביצה", "ראש השנה", "יומא", "סוכה", "תענית", "שקלים", "מגילה",
+            "חגיגה", "מועד קטן", "יבמות", "כתובות", "סוטה", "נדרים", "נזיר",
+            "גיטין", "קידושין", "בבא קמא", "בבא מציעא", "בבא בתרא", "שבועות", "מכות",
+            "סנהדרין", "עבודה זרה", "הוריות", "נידה", "אין דף היום",
         )
     }
 }

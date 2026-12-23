@@ -23,6 +23,6 @@ object TestHelper {
             latitude,
             longitude,
             elevation,
-            java.util.TimeZone.getTimeZone(timeZone.id)
+            java.time.ZoneId.of(timeZone.id)
         )
 }

@@ -3,7 +3,7 @@ package app.domain
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar
+import io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar
 import io.github.kdroidfilter.kosherkotlin.Zman
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewDateFormatter
 import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishCalendar
@@ -43,9 +43,9 @@ class ZmanimRepository {
 
         // `Zman` properties rebuild on every access, so read each one exactly once.
         val alos = calendar.luachAlos(settings)
-        val chatzos = calendar.chatzos
+        val chatzos = calendar.chatzosHayom
         val tzais = calendar.luachTzais(settings)
-        val solarMidnight = calendar.solarMidnight
+        val chatzosHalayla = calendar.chatzosHalayla
         // `elevationAdjustedSunrise/Sunset` are protected in ZmanimCalendar, so make the same
         // choice here: bare `sunrise`/`sunset` are always elevation-adjusted.
         val sunrise = calendar.horizonSunrise(settings)
@@ -56,7 +56,7 @@ class ZmanimRepository {
         val plan = when (settings.luach) {
             // The order the אור החיים prints, all of it zmaniyos minutes off the GRA day.
             Luach.OHR_HACHAIM -> listOf(
-                row(NIGHT, solarMidnight),
+                row(NIGHT, chatzosHalayla),
                 row(MORNING, alos),
                 row(MORNING, calendar.misheyakir66MinutesZmanis),
                 PlanRow(MORNING, "הנץ החמה", elevationNote, sunrise),
@@ -66,12 +66,12 @@ class ZmanimRepository {
                 row(MORNING, calendar.sofZmanTfilaGRA),
                 row(NOON, chatzos),
                 row(NOON, calendar.minchaGedolaOhrHaChaim),
-                row(NOON, calendar.minchaKetana),
+                row(NOON, calendar.minchaKetanaGRA),
                 row(EVENING, calendar.plagHaminchaYalkutYosef),
                 row(EVENING, calendar.candleLighting, appliesToday = jewishCalendar.hasCandleLighting),
                 PlanRow(EVENING, "שקיעה", elevationNote, sunset),
                 row(EVENING, tzais),
-                row(EVENING, calendar.tzais20),
+                row(EVENING, calendar.tzais20Minutes),
                 row(EVENING, calendar.tzais72Zmanis),
             )
         }
@@ -107,7 +107,7 @@ class ZmanimRepository {
             sunriseLabel = "הנץ ${sunrise.clockOr(zone)}",
             chatzosLabel = "חצות ${chatzos.clockOr(zone)}",
             sunsetLabel = "שקיעה ${sunset.clockOr(zone)}",
-            midnightLabel = "חצות הלילה ${solarMidnight.clockOr(zone)}",
+            midnightLabel = "חצות הלילה ${chatzosHalayla.clockOr(zone)}",
             // The Hebrew month *is* the lunar cycle, so the day of the month is the phase.
             // ponytail: within a few hours of the real molad, which no drawn moon can show.
             moonPhase = (jewishCalendar.jewishDayOfMonth - 1) / SYNODIC_DAYS,
@@ -130,14 +130,8 @@ class ZmanimRepository {
             inIsrael = city.inIsrael
             setJewishDate(jewishYear, jewishMonth, 1)
         }
-        if (monthOffset > 0) {
-            anchor.forward(DateTimeUnit.MONTH, monthOffset)
-        } else {
-            repeat(-monthOffset) {
-                anchor.back() // lands on the last day of the previous month
-                anchor.setJewishDate(anchor.jewishYear, anchor.jewishMonth, 1)
-            }
-        }
+        if (monthOffset > 0) anchor.plusMonths(monthOffset)
+        if (monthOffset < 0) anchor.minusMonths(-monthOffset)
 
         val firstGregorian = anchor.gregorianLocalDate
         val length = anchor.daysInJewishMonth
@@ -238,7 +232,7 @@ class ZmanimRepository {
         val comingMonth = JewishCalendar(today).apply {
             inIsrael = city.inIsrael
             setJewishDate(jewishYear, jewishMonth, 1)
-            forward(DateTimeUnit.MONTH, 1)
+            plusMonths(1)
         }
         val molad = comingMonth.molad
 
@@ -277,12 +271,12 @@ class ZmanimRepository {
         val daysToShabbos = (DayOfWeek.SATURDAY.ordinal - date.dayOfWeek.ordinal + 7) % 7
         val shabbos = JewishCalendar(date.plus(daysToShabbos, DateTimeUnit.DAY))
             .apply { inIsrael = city.inIsrael }
-        val name = hebrew.formatParsha(shabbos)
-        return if (name.isNullOrBlank()) "אין פרשה השבוע" else "פרשת $name"
+        val name = hebrew.formatParshah(shabbos)
+        return if (name.isBlank()) "אין פרשה השבוע" else "פרשת $name"
     }
 
     private fun calendarFor(city: City, date: LocalDate, settings: LuachSettings) =
-        ComplexZmanimCalendar(
+        ComprehensiveZmanimCalendar(
             location = GeoLocation(
                 city.latinName,
                 city.latitude,
@@ -334,26 +328,26 @@ private fun row(group: String, zman: Zman.DateBased, appliesToday: Boolean = tru
 )
 
 /** *Alos* as the chosen luach prints it. */
-private fun ComplexZmanimCalendar.luachAlos(settings: LuachSettings) = when (settings.luach) {
+private fun ComprehensiveZmanimCalendar.luachAlos(settings: LuachSettings) = when (settings.luach) {
     Luach.OHR_HACHAIM -> alos72Zmanis
 }
 
 /** *Tzais* as the chosen luach prints it. */
-private fun ComplexZmanimCalendar.luachTzais(settings: LuachSettings) = when (settings.luach) {
+private fun ComprehensiveZmanimCalendar.luachTzais(settings: LuachSettings) = when (settings.luach) {
     Luach.OHR_HACHAIM -> tzais13Point5MinutesZmanis
 }
 
 /** *Tzais* of Rabbeinu Tam as the chosen luach prints it. */
-private fun ComplexZmanimCalendar.luachTzaisRabeinuTam(settings: LuachSettings) = when (settings.luach) {
+private fun ComprehensiveZmanimCalendar.luachTzaisRabeinuTam(settings: LuachSettings) = when (settings.luach) {
     Luach.OHR_HACHAIM -> tzais72Zmanis
 }
 
 /** Mirrors the library's protected `elevationAdjustedSunrise`. */
-private fun ComplexZmanimCalendar.horizonSunrise(settings: LuachSettings) =
+private fun ComprehensiveZmanimCalendar.horizonSunrise(settings: LuachSettings) =
     if (settings.useElevation) sunrise else seaLevelSunrise
 
 /** Mirrors the library's protected `elevationAdjustedSunset`. */
-private fun ComplexZmanimCalendar.horizonSunset(settings: LuachSettings) =
+private fun ComprehensiveZmanimCalendar.horizonSunset(settings: LuachSettings) =
     if (settings.useElevation) sunset else seaLevelSunset
 
 private fun Zman.DateBased.clockOr(zone: TimeZone): String = momentOfOccurrence.clockOr(zone)
@@ -384,8 +378,8 @@ private fun JewishCalendar.eventName(formatter: HebrewDateFormatter, isShabbat: 
     val yomTov = formatter.formatYomTov(this)
     if (yomTov.isNotBlank()) return yomTov
     if (isShabbat) {
-        val parsha = formatter.formatParsha(this)
-        return if (parsha.isNullOrBlank()) "שבת" else "שבת $parsha"
+        val parsha = formatter.formatParshah(this)
+        return if (parsha.isBlank()) "שבת" else "שבת $parsha"
     }
     return formatter.formatRoshChodesh(this).ifBlank { "—" }
 }

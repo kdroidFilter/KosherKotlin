@@ -56,7 +56,7 @@ val jc = io.github.kdroidfilter.kosherkotlin.hebrewcalendar.JewishCalendar(today
 val formatter = io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewDateFormatter()
 
 println(formatter.format(jc))       // Hebrew date
-println(formatter.formatParsha(jc)) // Weekly parsha if applicable
+println(formatter.formatParshah(jc)) // Weekly parsha if applicable
 println(formatter.formatYomTov(jc)) // Yom Tov name if applicable
 ```
 
@@ -111,7 +111,6 @@ When in a leap year, ADAR_II is the halachic “Adar.” In non-leap years, ADAR
 - Immutable Hebrew date holding: year: Long, month: HebrewMonth, dayOfMonth: Int.
 - toLocalDateGregorian(): Convert to Gregorian LocalDate.
 - plusDays(days: Long): Hebrew date arithmetic across months/years.
-- toPairOfHebrewAndGregorianLocalDate(...): Efficient conversion utilities that return both dates.
 
 Use HebrewLocalDate for simple immutable computations and to avoid mutability of JewishDate.
 
@@ -124,14 +123,15 @@ A mutable, feature-rich date class that understands both Gregorian and Hebrew da
 - Conversion helpers:
   - setGregorianDate(year, month, dayOfMonth): Set Gregorian and compute Hebrew.
   - setJewishDate(...): Set Hebrew and compute Gregorian; variants include setting molad time (hours, minutes, chalakim).
-  - gregorianDateToAbsDate(...) and absDateToDate(...): Absolute day conversions.
+  - absDate: the number of days since January 1, 1.
 - Calendar computations:
   - getDaysInJewishMonth(month, year)
   - isJewishLeapYear(year) [via companion]
   - getLastMonthOfJewishYear(year)
-  - getJewishCalendarElapsedDays(year), moladToAbsDate(chalakim)
+  - getJewishCalendarElapsedDays(year)
   - getDaysSinceStartOfJewishYear(year, month, day)
-- Arithmetic: forward(field, amount), forwardJewishMonth(amount), back() for stepping days/months.
+- Arithmetic: plusDays, minusDays, plusMonths, minusMonths, plusYears and minusYears.
+- setJewishDate(...) throws an IllegalArgumentException if the month does not have that day.
 
 Prefer JewishDate when you need fine control, advanced calculations, or mutation-based workflows.
 
@@ -163,8 +163,9 @@ Human-friendly string output. Notable methods:
 - format(jewishDate): full Hebrew date string.
 - formatMonth(jewishDate): month name.
 - formatDayOfWeek(jewishDate)
-- formatParsha(jewishCalendar): weekly parsha name or null if none.
-- formatSpecialParsha(jewishCalendar): returns a special parsha name if relevant.
+- formatParshah(jewishCalendar): weekly parsha name, or an empty string if none.
+- formatTekufaName(jewishCalendar): the tekufa of the day, if any. See JewishCalendar.getTekufaAsInstant.
+- formatSpecialParshah(jewishCalendar): returns a special parsha name if relevant.
 - formatYomTov(jewishCalendar): a Yom Tov label or empty if none.
 - formatRoshChodesh(jewishCalendar)
 - formatOmer(jewishCalendar)
@@ -172,7 +173,7 @@ Human-friendly string output. Notable methods:
 - formatMolad(moladChalakim): molad textual rendering.
 - formatDafYomiBavli(daf), formatDafYomiYerushalmi(daf)
 
-Tip: You can integrate with your own localization by mapping or wrapping these outputs. The formatter uses Hebrew numerals by default and can leverage a gematria converter.
+Tip: You can integrate with your own localization by mapping or wrapping these outputs. formatHebrewNumber writes the numbers from 0 to 999,999.
 
 
 ### TefilaRules
@@ -184,6 +185,7 @@ Answers common liturgical questions for the date provided by a JewishCalendar:
 - isAlHanissimRecited(...), isYaalehVeyavoRecited(...)
 - isVeseinTalUmatarStartDate(...), isVeseinTalUmatarStartingTonight(...), isVeseinTalUmatarRecited(...)
 - isVeseinBerachaRecited(...)
+- isMizmorLesodaRecited(...)
 - isMashivHaruachStartDate(...), isMashivHaruachEndDate(...), isMashivHaruachRecited(...)
 
 Edge notes:
@@ -276,7 +278,7 @@ fun tefilaInsertsFor(jc: JewishCalendar): List<String> {
 
 ## Troubleshooting FAQ
 
-- Why is formatParsha returning null? The given date may be a Yom Tov Shabbos or a weekday—no weekly parsha applies. Try formatSpecialParsha for special weeks.
+- Why is formatParshah returning an empty string? The given date may be a Yom Tov Shabbos or a weekday—no weekly parsha applies. Try formatSpecialParshah for special weeks.
 - Why is YomiCalculator throwing? Ensure the date is on or after Sep 11, 1923. For Yerushalmi, ensure on/after Feb 2, 1980.
 - Why am I getting an empty string from formatOmer? The date is outside Sefiras Ha’omer.
 - How do I get English month names? HebrewDateFormatter outputs Hebrew text by default. Map to your own English names or add a thin adapter layer.
@@ -294,4 +296,4 @@ fun tefilaInsertsFor(jc: JewishCalendar): List<String> {
 
 - Explore the API docs for io.github.kdroidfilter.kosherkotlin.hebrewcalendar.*
 - Review sample code in the repository’s README and app/ compose app.
-- Combine hebrewcalendar with ZmanimCalendar or ComplexZmanimCalendar to present complete daily Jewish information in your app.
+- Combine hebrewcalendar with ZmanimCalendar or ComprehensiveZmanimCalendar to present complete daily Jewish information in your app.

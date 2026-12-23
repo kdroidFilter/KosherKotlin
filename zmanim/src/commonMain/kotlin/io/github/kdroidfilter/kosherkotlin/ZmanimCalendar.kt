@@ -22,18 +22,23 @@ import io.github.kdroidfilter.kosherkotlin.metadata.ZmanDefinition
 import io.github.kdroidfilter.kosherkotlin.metadata.ZmanType
 import io.github.kdroidfilter.kosherkotlin.util.GeoLocation
 import kotlin.time.Instant
-import io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar
 import io.github.kdroidfilter.kosherkotlin.metadata.UsesElevation
 import io.github.kdroidfilter.kosherkotlin.metadata.ZmanCalculationMethod.Companion.degrees
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.math.truncate
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
-
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
 
 /**
  * The ZmanimCalendar is a specialized calendar that can calculate sunrise, sunset and Jewish *zmanim*
  * (religious times) for prayers and other Jewish religious duties. This class contains the main functionality of the
- * *Zmanim* library. For a much more extensive list of *zmanim*, use the [ComplexZmanimCalendar] that
- * extends this class. See documentation for the [ComplexZmanimCalendar] and [AstronomicalCalendar] for
+ * *Zmanim* library. For a much more extensive list of *zmanim*, use the [ComprehensiveZmanimCalendar] that
+ * extends this class. See documentation for the [ComprehensiveZmanimCalendar] and [AstronomicalCalendar] for
  * simple examples on using the API.
  * **Elevation based *zmanim* (even sunrise and sunset) should not be used *lekula* without the guidance
  * of a *posek***. According to Rabbi Dovid Yehudah Bursztyn in his
@@ -45,10 +50,10 @@ import kotlin.time.Duration.Companion.minutes
  * accounted for in *zmanim* calculations. Related to this, Rabbi Yaakov Karp in [Shimush Zekeinim](https://www.worldcat.org/oclc/919472094), Ch. 1, page 17 states that obstructing horizons should
  * be factored into *zmanim* calculations. The setting defaults to false (elevation will not be used for
  * *zmanim* calculations besides sunrise and sunset), unless the setting is changed to true in [isUseElevation]. This will impact sunrise and sunset-based *zmanim* such as [sunrise],
- * [sunset], [sofZmanShmaGRA], *alos*-based *zmanim* such as [sofZmanShmaMGA]
+ * [sunset], [sofZmanShmaGRA], *alos*-based *zmanim* such as [sofZmanShmaMGA72Minutes]
  * that are based on a fixed offset of sunrise or sunset and *zmanim* based on a percentage of the day such as
- * [ComplexZmanimCalendar.sofZmanShmaMGA90MinutesZmanis] that are based on sunrise and sunset. Even when set to
- * true it will not impact *zmanim* that are a degree-based offset of sunrise and sunset, such as [][ComplexZmanimCalendar.sofZmanShmaMGA16Point1Degrees] or [ComplexZmanimCalendar.getSofZmanShmaBaalHatanya] since
+ * [ComprehensiveZmanimCalendar.sofZmanShmaMGA90MinutesZmanis] that are based on sunrise and sunset. Even when set to
+ * true it will not impact *zmanim* that are a degree-based offset of sunrise and sunset, such as [ComprehensiveZmanimCalendar.sofZmanShmaMGA16Point1Degrees] or [ComprehensiveZmanimCalendar.sofZmanShmaBaalHatanya] since
  * these *zmanim* are not linked to sunrise or sunset times (the calculations are based on the astronomical definition of
  * sunrise and sunset calculated in a vacuum with the solar radius above the horizon), and are therefore not impacted by the use
  * of elevation.
@@ -80,7 +85,7 @@ import kotlin.time.Duration.Companion.minutes
  * *Chatzos* - Midday/Midnight. The time when the sun is at its highest point in the sky. This is usually 6 hours after *Alos*.
  *
  *
- * @author  Eliyahu Hershfeld 2004 - 2022
+ * @author  Eliyahu Hershfeld 2004 - 2026
  */
 open class ZmanimCalendar(
     geoLocation: GeoLocation = GeoLocation(),
@@ -94,10 +99,10 @@ open class ZmanimCalendar(
      * should be factored into *zmanim* calculations.The setting defaults to false (elevation will not be used for
      * *zmanim* calculations), unless the setting is changed to true in [isUseElevation]. This will
      * impact sunrise and sunset based *zmanim* such as [sunrise], [sunset],
-     * [sofZmanShmaGRA], alos based *zmanim* such as [sofZmanShmaMGA] that are based on a
-     * fixed offset of sunrise or sunset and *zmanim* based on a percentage of the day such as [ComplexZmanimCalendar.sofZmanShmaMGA90MinutesZmanis] that are based on sunrise and sunset. It will not impact
+     * [sofZmanShmaGRA], alos based *zmanim* such as [sofZmanShmaMGA72Minutes] that are based on a
+     * fixed offset of sunrise or sunset and *zmanim* based on a percentage of the day such as [ComprehensiveZmanimCalendar.sofZmanShmaMGA90MinutesZmanis] that are based on sunrise and sunset. It will not impact
      * *zmanim* that are a degree based offset of sunrise and sunset, such as
-     * [ComplexZmanimCalendar.getSofZmanShmaMGA16Point1Degrees] or [ComplexZmanimCalendar.getSofZmanShmaBaalHatanya].
+     * [ComprehensiveZmanimCalendar.sofZmanShmaMGA16Point1Degrees] or [ComprehensiveZmanimCalendar.sofZmanShmaBaalHatanya].
      *
      * @return if the use of elevation is active
      *
@@ -120,7 +125,7 @@ open class ZmanimCalendar(
      * for candle lighting time.
      *
      * @return Returns the currently set candle lighting offset in minutes.
-     * @see .getCandleLighting
+     * @see .candleLighting
      * @see .setCandleLightingOffset
      */
     /**
@@ -130,39 +135,53 @@ open class ZmanimCalendar(
      *
      * @param candleLightingOffset
      * The candle lighting offset to set in minutes.
-     * @see .getCandleLighting
+     * @see .candleLighting
      * @see .getCandleLightingOffset
      */
     /**
      * The default *Shabbos* candle lighting offset is 18 minutes. This can be changed via the
      * [candleLightingOffset] and retrieved by the [candleLightingOffset].
      */
-    var candleLightingOffset: Double = 18.0
-) : io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar(geoLocation) {
+    var candleLightingOffset: Double = 18.0,
+    localDate: LocalDate = Clock.System.todayIn(geoLocation.timeZone),
+) : AstronomicalCalendar(geoLocation, localDate) {
 
+    /**
+     * Whether [chatzosHayom] and [chatzosHalayla] are the transits of the sun, the default, or the middle of the day and of
+     * the night between sea level sunrise and sunset. The two differ by a few seconds. The transit is also used on the
+     * polar days that have no sunrise or sunset.
+     */
+    var isUseAstronomicalChatzos: Boolean = true
+
+    /**
+     * Whether the *zmanim* that are a number of *shaos zmaniyos* into the day, such as [sofZmanShmaGRA] and
+     * [minchaGedolaGRA], count them in the half of the day before or after [chatzosHayom] rather than in the whole day.
+     * It only concerns the days whose middle is *chatzos*: not one from *alos* 16.1° to *tzais* 7.083°. The default is false.
+     */
+    var isUseAstronomicalChatzosForOtherZmanim: Boolean = false
 
     /**
      * This method will return [sea level sunrise][seaLevelSunrise] if [isUseElevation] is false (the
      * default), or elevation adjusted [AstronomicalCalendar.getSunrise] if it is true. This allows relevant *zmanim*
-     * in this and extending classes (such as the [ComplexZmanimCalendar]) to automatically adjust to the elevation setting.
+     * in this and extending classes (such as the [ComprehensiveZmanimCalendar]) to automatically adjust to the elevation setting.
      *
      * @return [seaLevelSunrise] if [isUseElevation] is false (the default), or elevation adjusted
      * [AstronomicalCalendar.getSunrise] if it is true.
      * @see com.kosherjava.zmanim.AstronomicalCalendar.getSunrise
      */
-    protected val elevationAdjustedSunrise: Instant?
+    val elevationAdjustedSunrise: Instant?
         get() = if (isUseElevation) super.sunrise else seaLevelSunrise
 
     /**
      * This method will return [sea level sunrise][seaLevelSunrise] if [isUseElevation] is false (the default),
      * or elevation adjusted [AstronomicalCalendar.getSunrise] if it is true. This allows relevant *zmanim*
-     * in this and extending classes (such as the [ComplexZmanimCalendar]) to automatically adjust to the elevation setting.
+     * in this and extending classes (such as the [ComprehensiveZmanimCalendar]) to automatically adjust to the elevation setting.
      *
      * @return [seaLevelSunset] if [isUseElevation] is false (the default), or elevation adjusted
      * [AstronomicalCalendar.getSunset] if it is true.
      * @see com.kosherjava.zmanim.AstronomicalCalendar.getSunset
      */
-    protected val elevationAdjustedSunset: Instant?
+    val elevationAdjustedSunset: Instant?
         get() = if (isUseElevation) super.sunset else seaLevelSunset
 
     /**
@@ -179,9 +198,9 @@ open class ZmanimCalendar(
      * low enough below the horizon for this calculation, a null will be returned. See detailed explanation on
      * top of the [AstronomicalCalendar] documentation.
      * @see ZENITH_8_POINT_5
-     * ComplexZmanimCalendar.getTzaisGeonim8Point5Degrees
+     * ComprehensiveZmanimCalendar.tzaisGeonim8Point5Degrees
      */
-    val tzais: Zman.DateBased
+    val tzaisGeonim8Point5Degrees: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.TZAIS,
@@ -193,6 +212,9 @@ open class ZmanimCalendar(
             getSunsetOffsetByDegrees(ZENITH_8_POINT_5)
         }
 
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("tzaisGeonim8Point5Degrees"))
+    val tzais: Zman.DateBased get() = tzaisGeonim8Point5Degrees
+
     /**
      * Returns *alos* (dawn) based on the time when the sun is [16.1˚][ZENITH_16_POINT_1] below the
      * eastern [geometric horizon][AstronomicalCalendar.GEOMETRIC_ZENITH] before [sunrise]. This is based on the
@@ -203,13 +225,13 @@ open class ZmanimCalendar(
      *
      * @see ZENITH_16_POINT_1
      *
-     * @see ComplexZmanimCalendar.getAlos16Point1Degrees
+     * @see ComprehensiveZmanimCalendar.alos16Point1Degrees
      * @return The `Date` of dawn. If the calculation can't be computed such as northern and southern
      * locations even south of the Arctic Circle and north of the Antarctic Circle where the sun may not reach
      * low enough below the horizon for this calculation, a null will be returned. See detailed explanation on
      * top of the [AstronomicalCalendar] documentation.
      */
-    val alosHashachar: Zman.DateBased
+    val alos16Point1Degrees: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.ALOS,
@@ -219,6 +241,9 @@ open class ZmanimCalendar(
         ) {
             getSunriseOffsetByDegrees(ZENITH_16_POINT_1)
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("alos16Point1Degrees"))
+    val alosHashachar: Zman.DateBased get() = alos16Point1Degrees
 
     /**
      * Method to return *alos* (dawn) calculated using 72 minutes before [sunrise] or
@@ -233,7 +258,7 @@ open class ZmanimCalendar(
      * a null will be returned. See detailed explanation on top of the [AstronomicalCalendar]
      * documentation.
      */
-    val alos72: Zman.DateBased
+    val alos72Minutes: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.ALOS,
@@ -241,8 +266,11 @@ open class ZmanimCalendar(
                 UsesElevation.NEVER,
             )
         ) {
-            getTimeOffset(elevationAdjustedSunrise, -72 * MINUTE_MILLIS)
+            getTimeOffset(elevationAdjustedSunrise, (-72).minutes)
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("alos72Minutes"))
+    val alos72: Zman.DateBased get() = alos72Minutes
 
     /**
      * This method returns *chatzos* (midday) following most opinions that *chatzos* is the midpoint
@@ -256,7 +284,7 @@ open class ZmanimCalendar(
      * where there is at least one day where the sun does not rise, and one where it does not set, a null will
      * be returned. See detailed explanation on top of the [AstronomicalCalendar] documentation.
      */
-    val chatzos: Zman.DateBased
+    val chatzosHayom: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.CHATZOS_HAYOM,
@@ -264,8 +292,47 @@ open class ZmanimCalendar(
                 UsesElevation.NEVER
             )
         ) {
-            sunTransit
+            chatzosHayomInstant
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("chatzosHayom"))
+    val chatzos: Zman.DateBased get() = chatzosHayom
+
+    /** [chatzosHayom], without the documentation: other *zmanim* depend on it. */
+    internal val chatzosHayomInstant: Instant?
+        get() = if (isUseAstronomicalChatzos) sunTransit else getChatzos(seaLevelSunrise, seaLevelSunset) ?: sunTransit
+
+    /**
+     * *Chatzos* as the middle of the day from [sea level sunrise][seaLevelSunrise] to [sea level sunset][seaLevelSunset],
+     * whatever [isUseAstronomicalChatzos] is, or null on the polar days that miss one of them.
+     */
+    val chatzosHayomAsHalfDay: Zman.DateBased
+        get() = Zman.DateBased(
+            ZmanDefinition(
+                ZmanType.CHATZOS_HAYOM,
+                ZmanCalculationMethod.DayDefinition.SUNRISE_TO_SUNSET,
+                UsesElevation.NEVER,
+            )
+        ) {
+            getChatzos(seaLevelSunrise, seaLevelSunset)
+        }
+
+    /**
+     * *Chatzos halayla*, midnight at the end of [localDate]: it usually occurs after 12:00 AM, on the next civil date. It is
+     * [solar midnight][solarMidnight], or the middle of the night from [sea level sunset][seaLevelSunset] to the next sea
+     * level sunrise if [isUseAstronomicalChatzos] is false.
+     */
+    val chatzosHalayla: Zman.DateBased
+        get() = Zman.DateBased(ZmanDefinition(ZmanType.CHATZOS_HALAYLAH, ZmanAuthority.Unanimous)) {
+            chatzosHalaylaInstant
+        }
+
+    internal val chatzosHalaylaInstant: Instant?
+        get() = if (isUseAstronomicalChatzos) solarMidnight
+        else getChatzos(seaLevelSunset, seaLevelSunriseOn(localDate.plus(1, DateTimeUnit.DAY))) ?: solarMidnight
+
+    /** The middle of the day, or of the night, from [begin] to [end]. */
+    fun getChatzos(begin: Instant?, end: Instant?): Instant? = getSunTransit(begin, end)
 
     /**
      * A generic method for calculating the latest *zman krias shema* (time to recite shema in the morning)
@@ -287,22 +354,27 @@ open class ZmanimCalendar(
      * method. If the calculation can't be computed such as in the Arctic Circle where there is at least one day
      * a year where the sun does not rise, and one where it does not set, a null will be returned. See detailed
      * explanation on top of the [AstronomicalCalendar] documentation.
+     *
+     * @param synchronous whether the day starts and ends at the same offset from sunrise and sunset, so that its middle is
+     * *chatzos*. If it does and [isUseAstronomicalChatzosForOtherZmanim] is set, only the half of the day from or to
+     * [chatzosHayom] counts.
      */
-    fun getSofZmanShma(startOfDay: Instant?, endOfDay: Instant?): Instant? =
-        getShaahZmanisBasedZman(startOfDay, endOfDay, 3.0)
+    fun getSofZmanShma(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? =
+        if (isUseAstronomicalChatzosForOtherZmanim && synchronous) getHalfDayBasedZman(startOfDay, chatzosHayomInstant, 3.0)
+        else getShaahZmanisBasedZman(startOfDay, endOfDay, 3.0)
 
     /**
      * This method returns the latest *zman krias shema* (time to recite shema in the morning) that is 3 *
-     * [*shaos zmaniyos*][shaahZmanisGra] (solar hours) after [sunrise] or
+     * [*shaos zmaniyos*][shaahZmanisGRA] (solar hours) after [sunrise] or
      * [sea level sunrise][seaLevelSunrise] (depending on the [isUseElevation] setting), according
      * to the [GRA](https://en.wikipedia.org/wiki/Vilna_Gaon).
      * The day is calculated from [sea level sunrise][seaLevelSunrise] to [sea level][seaLevelSunrise] or [sunrise] to [sunset][sunset] (depending on the [isUseElevation]
      * setting).
      *
      * @see sofZmanShma
-     * @see shaahZmanisGra
+     * @see shaahZmanisGRA
      * @see .isUseElevation
-     * @see ComplexZmanimCalendar.getSofZmanShmaBaalHatanya
+     * @see ComprehensiveZmanimCalendar.sofZmanShmaBaalHatanya
      * @return the `Date` of the latest *zman shema* according to the GRA. If the calculation can't be
      * computed such as in the Arctic Circle where there is at least one day a year where the sun does not rise,
      * and one where it does not set, a null will be returned. See the detailed explanation on top of the [] documentation.
@@ -316,12 +388,12 @@ open class ZmanimCalendar(
                 listOf(ZmanAuthority.GRA)
             )
         ) {
-            getSofZmanShma(elevationAdjustedSunrise, elevationAdjustedSunset)
+            getSofZmanShma(elevationAdjustedSunrise, elevationAdjustedSunset, synchronous = true)
         }
 
     /**
      * This method returns the latest *zman krias shema* (time to recite shema in the morning) that is 3 *
-     * [*shaos zmaniyos*][shaahZmanisMGA] (solar hours) after [alos72], according to the
+     * [*shaos zmaniyos*][shaahZmanis72Minutes] (solar hours) after [alos72Minutes], according to the
      * [Magen Avraham (MGA)](https://en.wikipedia.org/wiki/Avraham_Gombinern). The day is calculated
      * from 72 minutes before [sea level sunrise][seaLevelSunrise] to 72 minutes after [seaLevelSunrise] or from 72 minutes before [sunrise] to [sunset][sunset] (depending on the [isUseElevation] setting).
      *
@@ -330,11 +402,11 @@ open class ZmanimCalendar(
      * does not set, a null will be returned. See detailed explanation on top of the
      * [AstronomicalCalendar] documentation.
      * @see sofZmanShma
-     * @see ComplexZmanimCalendar.getShaahZmanis72Minutes
-     * @see ComplexZmanimCalendar.getAlos72
-     * @see ComplexZmanimCalendar.getSofZmanShmaMGA72Minutes
+     * @see ComprehensiveZmanimCalendar.shaahZmanis72Minutes
+     * @see ComprehensiveZmanimCalendar.alos72Minutes
+     * @see ComprehensiveZmanimCalendar.sofZmanShmaMGA72Minutes
      */
-    val sofZmanShmaMGA: Zman.DateBased
+    val sofZmanShmaMGA72Minutes: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.SOF_ZMAN_KRIAS_SHEMA,
@@ -342,8 +414,15 @@ open class ZmanimCalendar(
                 UsesElevation.IF_SET,
             )
         ) {
-            getSofZmanShma(alos72.momentOfOccurrence, tzais72.momentOfOccurrence)
+            getSofZmanShma(
+                getTimeOffset(elevationAdjustedSunrise, (-72).minutes),
+                getTimeOffset(elevationAdjustedSunset, 72.minutes),
+                synchronous = true,
+            )
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("sofZmanShmaMGA72Minutes"))
+    val sofZmanShmaMGA: Zman.DateBased get() = sofZmanShmaMGA72Minutes
 
     /**
      * This method returns the *tzais* (nightfall) based on the opinion of *Rabbeinu Tam* that
@@ -354,13 +433,13 @@ open class ZmanimCalendar(
      * clock minutes any time of the year in any location. Depending on the [isUseElevation] setting) a 72
      * minute offset from  either [sunset][sunset] or [sea level sunset][seaLevelSunset] is used.
      *
-     * @see ComplexZmanimCalendar.getTzais16Point1Degrees
+     * @see ComprehensiveZmanimCalendar.tzais16Point1Degrees
      * @return the `Date` representing 72 minutes after sunset. If the calculation can't be
      * computed such as in the Arctic Circle where there is at least one day a year where the sun does not rise,
      * and one where it does not set, a null will be returned See detailed explanation on top of the
      * [AstronomicalCalendar] documentation.
      */
-    val tzais72: Zman.DateBased
+    val tzais72Minutes: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.TZAIS,
@@ -373,8 +452,11 @@ open class ZmanimCalendar(
                 ),
             )
         ) {
-            getTimeOffset(elevationAdjustedSunset, 72 * MINUTE_MILLIS)
+            getTimeOffset(elevationAdjustedSunset, 72.minutes)
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("tzais72Minutes"))
+    val tzais72: Zman.DateBased get() = tzais72Minutes
 
     /**
      * A method to return candle lighting time, calculated as [.getCandleLightingOffset] minutes before
@@ -399,7 +481,7 @@ open class ZmanimCalendar(
                 UsesElevation.NEVER,
             )
         ) {
-            getTimeOffset(seaLevelSunset, -candleLightingOffset * MINUTE_MILLIS)
+            getPlagHaminchaGRAIfBeforePlagHaminchaGRA(getTimeOffset(seaLevelSunset, minutesOf(-candleLightingOffset)))
         }
 
     /**
@@ -421,21 +503,26 @@ open class ZmanimCalendar(
      * to this method. If the calculation can't be computed such as in the Arctic Circle where there is at least
      * one day a year where the sun does not rise, and one where it does not set, a null will be returned. See
      * detailed explanation on top of the [AstronomicalCalendar] documentation.
+     *
+     * @param synchronous whether the day starts and ends at the same offset from sunrise and sunset, so that its middle is
+     * *chatzos*. If it does and [isUseAstronomicalChatzosForOtherZmanim] is set, only the half of the day from or to
+     * [chatzosHayom] counts.
      */
-    fun getSofZmanTfila(startOfDay: Instant?, endOfDay: Instant?): Instant? =
-        getShaahZmanisBasedZman(startOfDay, endOfDay, 4.0)
+    fun getSofZmanTfila(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? =
+        if (isUseAstronomicalChatzosForOtherZmanim && synchronous) getHalfDayBasedZman(startOfDay, chatzosHayomInstant, 4.0)
+        else getShaahZmanisBasedZman(startOfDay, endOfDay, 4.0)
 
     /**
      * This method returns the latest *zman tfila* (time to recite shema in the morning) that is 4 *
-     * [*shaos zmaniyos* ][shaahZmanisGra](solar hours) after [sunrise] or
+     * [*shaos zmaniyos* ][shaahZmanisGRA](solar hours) after [sunrise] or
      * [sea level sunrise][seaLevelSunrise] (depending on the [isUseElevation] setting), according
      * to the [GRA](https://en.wikipedia.org/wiki/Vilna_Gaon).
      * The day is calculated from [sea level sunrise][seaLevelSunrise] to [sea level][seaLevelSunrise] or [sunrise] to [sunset][sunset] (depending on the [isUseElevation]
      * setting).
      *
      * @see sofZmanTfila
-     * @see shaahZmanisGra
-     * @see ComplexZmanimCalendar.getSofZmanTfilaBaalHatanya
+     * @see shaahZmanisGRA
+     * @see ComprehensiveZmanimCalendar.sofZmanTfilaBaalHatanya
      * @return the `Date` of the latest *zman tfilah*. If the calculation can't be computed such as in
      * the Arctic Circle where there is at least one day a year where the sun does not rise, and one where it
      * does not set, a null will be returned. See detailed explanation on top of the [AstronomicalCalendar]
@@ -450,24 +537,24 @@ open class ZmanimCalendar(
                 listOf(ZmanAuthority.GRA)
             )
         ) {
-            getSofZmanTfila(elevationAdjustedSunrise, elevationAdjustedSunset)
+            getSofZmanTfila(elevationAdjustedSunrise, elevationAdjustedSunset, synchronous = true)
         }
 
     /**
      * This method returns the latest *zman tfila* (time to recite shema in the morning) that is 4 *
-     * [*shaos zmaniyos*][shaahZmanisMGA] (solar hours) after [alos72], according to the
+     * [*shaos zmaniyos*][shaahZmanis72Minutes] (solar hours) after [alos72Minutes], according to the
      * *[Magen Avraham (MGA)](https://en.wikipedia.org/wiki/Avraham_Gombinern)*. The day is calculated
-     * from 72 minutes before [sea level sunrise][seaLevelSunrise] to 72 minutes after [][seaLevelSunrise] or from 72 minutes before [sunrise] to [sunset][sunset] (depending on the [isUseElevation] setting).
+     * from 72 minutes before [sea level sunrise][seaLevelSunrise] to 72 minutes after [seaLevelSunrise] or from 72 minutes before [sunrise] to [sunset][sunset] (depending on the [isUseElevation] setting).
      *
      * @return the `Date` of the latest *zman tfila*. If the calculation can't be computed such as in
      * the Arctic Circle where there is at least one day a year where the sun does not rise, and one where it
      * does not set), a null will be returned. See detailed explanation on top of the [AstronomicalCalendar]
      * documentation.
      * @see sofZmanTfila
-     * @see shaahZmanisMGA
-     * @see alos72
+     * @see shaahZmanis72Minutes
+     * @see alos72Minutes
      */
-    val sofZmanTfilaMGA: Zman.DateBased
+    val sofZmanTfilaMGA72Minutes: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.SOF_ZMAN_TEFILLAH,
@@ -475,8 +562,15 @@ open class ZmanimCalendar(
                 UsesElevation.IF_SET,
             )
         ) {
-            getSofZmanTfila(alos72.momentOfOccurrence, tzais72.momentOfOccurrence)
+            getSofZmanTfila(
+                getTimeOffset(elevationAdjustedSunrise, (-72).minutes),
+                getTimeOffset(elevationAdjustedSunset, 72.minutes),
+                synchronous = true,
+            )
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("sofZmanTfilaMGA72Minutes"))
+    val sofZmanTfilaMGA: Zman.DateBased get() = sofZmanTfilaMGA72Minutes
 
     /**
      * A generic method for calculating the latest *mincha gedola* (the earliest time to recite the mincha  prayers)
@@ -498,31 +592,36 @@ open class ZmanimCalendar(
      * passed to this method. If the calculation can't be computed such as in the Arctic Circle where there is
      * at least one day a year where the sun does not rise, and one where it does not set, a null will be
      * returned. See detailed explanation on top of the [AstronomicalCalendar] documentation.
+     *
+     * @param synchronous whether the day starts and ends at the same offset from sunrise and sunset, so that its middle is
+     * *chatzos*. If it does and [isUseAstronomicalChatzosForOtherZmanim] is set, only the half of the day from or to
+     * [chatzosHayom] counts.
      */
-    fun getMinchaGedola(startOfDay: Instant?, endOfDay: Instant?): Instant? =
-        getShaahZmanisBasedZman(startOfDay, endOfDay, 6.5)
+    fun getMinchaGedola(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? =
+        if (isUseAstronomicalChatzosForOtherZmanim && synchronous) getHalfDayBasedZman(chatzosHayomInstant, endOfDay, 0.5)
+        else getShaahZmanisBasedZman(startOfDay, endOfDay, 6.5)
 
     /**
      * This method returns the latest *mincha gedola*,the earliest time one can pray *mincha* that is 6.5 *
-     * [*shaos zmaniyos*][shaahZmanisGra] (solar hours) after [sunrise] or
+     * [*shaos zmaniyos*][shaahZmanisGRA] (solar hours) after [sunrise] or
      * [sea level sunrise][seaLevelSunrise] (depending on the [isUseElevation] setting), according
      * to the *[GRA](https://en.wikipedia.org/wiki/Vilna_Gaon)*. *Mincha gedola* is the earliest
      * time one can pray *mincha*. The Ramba"m is of the opinion that it is better to delay *mincha* until
-     * [*mincha ketana*][.getMinchaKetana] while the *Ra"sh, Tur, GRA* and others are of the
+     * [*mincha ketana*][.minchaKetanaGRA] while the *Ra"sh, Tur, GRA* and others are of the
      * opinion that *mincha* can be prayed *lechatchila* starting at *mincha gedola*.
      * The day is calculated from [sea level sunrise][seaLevelSunrise] to [sea level][seaLevelSunrise] or [sunrise] to [sunset][sunset] (depending on the [isUseElevation]
      * setting).
      *
-     * @see .getMinchaGedola
-     * @see shaahZmanisGra
-     * @see .getMinchaKetana
-     * @see ComplexZmanimCalendar.getMinchaGedolaBaalHatanya
+     * @see .minchaGedolaGRA
+     * @see shaahZmanisGRA
+     * @see .minchaKetanaGRA
+     * @see ComprehensiveZmanimCalendar.minchaGedolaBaalHatanya
      * @return the `Date` of the time of mincha gedola. If the calculation can't be computed such as in the
      * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
      * not set, a null will be returned. See detailed explanation on top of the [AstronomicalCalendar]
      * documentation.
      */
-    val minchaGedola: Zman.DateBased
+    val minchaGedolaGRA: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.MINCHA_GEDOLAH,
@@ -531,12 +630,15 @@ open class ZmanimCalendar(
                 listOf(ZmanAuthority.GRA)
             )
         ) {
-            getMinchaGedola(elevationAdjustedSunrise, elevationAdjustedSunset)
+            getMinchaGedola(elevationAdjustedSunrise, elevationAdjustedSunset, synchronous = true)
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("minchaGedolaGRA"))
+    val minchaGedola: Zman.DateBased get() = minchaGedolaGRA
 
     /**
      * A generic method for calculating *samuch lemincha ketana*, / near *mincha ketana* time that is half
-     * an hour before [.getMinchaKetana]  or 9 * *shaos zmaniyos* (temporal hours) after the
+     * an hour before [.minchaKetanaGRA]  or 9 * *shaos zmaniyos* (temporal hours) after the
      * start of the day, calculated using the start and end of the day passed to this method.
      * The time from the start of day to the end of day are divided into 12 *shaos zmaniyos* (temporal hours), and
      * *samuch lemincha ketana* is calculated as 9 of those *shaos zmaniyos* after the beginning of the day.
@@ -555,12 +657,17 @@ open class ZmanimCalendar(
      * at least one day a year where the sun does not rise, and one where it does not set, a null will be
      * returned. See detailed explanation on top of the [AstronomicalCalendar] documentation.
      *
-     * @see ComplexZmanimCalendar.getSamuchLeMinchaKetanaGRA
-     * @see ComplexZmanimCalendar.getSamuchLeMinchaKetana16Point1Degrees
-     * @see ComplexZmanimCalendar.getSamuchLeMinchaKetana72Minutes
+     * @see ComprehensiveZmanimCalendar.samuchLeMinchaKetanaGRA
+     * @see ComprehensiveZmanimCalendar.samuchLeMinchaKetana16Point1Degrees
+     * @see ComprehensiveZmanimCalendar.samuchLeMinchaKetana72Minutes
+     *
+     * @param synchronous whether the day starts and ends at the same offset from sunrise and sunset, so that its middle is
+     * *chatzos*. If it does and [isUseAstronomicalChatzosForOtherZmanim] is set, only the half of the day from or to
+     * [chatzosHayom] counts.
      */
-    fun getSamuchLeMinchaKetana(startOfDay: Instant?, endOfDay: Instant?): Instant? =
-        getShaahZmanisBasedZman(startOfDay, endOfDay, 9.0)
+    fun getSamuchLeMinchaKetana(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? =
+        if (isUseAstronomicalChatzosForOtherZmanim && synchronous) getHalfDayBasedZman(chatzosHayomInstant, endOfDay, 3.0)
+        else getShaahZmanisBasedZman(startOfDay, endOfDay, 9.0)
 
     /**
      * A generic method for calculating *mincha ketana*, (the preferred time to recite the mincha prayers in
@@ -583,30 +690,35 @@ open class ZmanimCalendar(
      * passed to this method. If the calculation can't be computed such as in the Arctic Circle where there is
      * at least one day a year where the sun does not rise, and one where it does not set, a null will be
      * returned. See detailed explanation on top of the [AstronomicalCalendar] documentation.
+     *
+     * @param synchronous whether the day starts and ends at the same offset from sunrise and sunset, so that its middle is
+     * *chatzos*. If it does and [isUseAstronomicalChatzosForOtherZmanim] is set, only the half of the day from or to
+     * [chatzosHayom] counts.
      */
-    fun getMinchaKetana(startOfDay: Instant?, endOfDay: Instant?): Instant? =
-        getShaahZmanisBasedZman(startOfDay, endOfDay, 9.5)
+    fun getMinchaKetana(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? =
+        if (isUseAstronomicalChatzosForOtherZmanim && synchronous) getHalfDayBasedZman(chatzosHayomInstant, endOfDay, 3.5)
+        else getShaahZmanisBasedZman(startOfDay, endOfDay, 9.5)
 
     /**
      * This method returns *mincha ketana*,the preferred earliest time to pray *mincha* in the
      * opinion of the *[Rambam](https://en.wikipedia.org/wiki/Maimonides)* and others, that is 9.5
-     * * [*shaos zmaniyos*][shaahZmanisGra] (solar hours) after [sunrise] or
+     * * [*shaos zmaniyos*][shaahZmanisGRA] (solar hours) after [sunrise] or
      * [sea level sunrise][seaLevelSunrise] (depending on the [isUseElevation] setting), according
      * to the [GRA](https://en.wikipedia.org/wiki/Vilna_Gaon). For more information on this see the
-     * documentation on [*mincha gedola*][.getMinchaGedola].
+     * documentation on [*mincha gedola*][.minchaGedolaGRA].
      * The day is calculated from [sea level sunrise][seaLevelSunrise] to [sea level][seaLevelSunrise] or [sunrise] to [sunset][sunset] (depending on the [isUseElevation]
      * setting.
      *
-     * @see .getMinchaKetana
-     * @see shaahZmanisGra
-     * @see .getMinchaGedola
-     * @see ComplexZmanimCalendar.getMinchaKetanaBaalHatanya
+     * @see .minchaKetanaGRA
+     * @see shaahZmanisGRA
+     * @see .minchaGedolaGRA
+     * @see ComprehensiveZmanimCalendar.minchaKetanaBaalHatanya
      * @return the `Date` of the time of mincha ketana. If the calculation can't be computed such as in the
      * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
      * not set, a null will be returned. See detailed explanation on top of the [AstronomicalCalendar]
      * documentation.
      */
-    val minchaKetana: Zman.DateBased
+    val minchaKetanaGRA: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.MINCHA_KETANAH,
@@ -615,8 +727,11 @@ open class ZmanimCalendar(
                 listOf(ZmanAuthority.GRA)
             )
         ) {
-            getMinchaKetana(elevationAdjustedSunrise, elevationAdjustedSunset)
+            getMinchaKetana(elevationAdjustedSunrise, elevationAdjustedSunset, synchronous = true)
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("minchaKetanaGRA"))
+    val minchaKetana: Zman.DateBased get() = minchaKetanaGRA
 
     /**
      * A generic method for calculating *plag hamincha* (the earliest time that Shabbos can be started) that is
@@ -636,24 +751,29 @@ open class ZmanimCalendar(
      * passed to this method. If the calculation can't be computed such as in the Arctic Circle where there is
      * at least one day a year where the sun does not rise, and one where it does not set, a null will be
      * returned. See detailed explanation on top of the [AstronomicalCalendar] documentation.
+     *
+     * @param synchronous whether the day starts and ends at the same offset from sunrise and sunset, so that its middle is
+     * *chatzos*. If it does and [isUseAstronomicalChatzosForOtherZmanim] is set, only the half of the day from or to
+     * [chatzosHayom] counts.
      */
-    fun getPlagHamincha(startOfDay: Instant?, endOfDay: Instant?): Instant? =
-        getShaahZmanisBasedZman(startOfDay, endOfDay, 10.75)
+    fun getPlagHamincha(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? =
+        if (isUseAstronomicalChatzosForOtherZmanim && synchronous) getHalfDayBasedZman(chatzosHayomInstant, endOfDay, 4.75)
+        else getShaahZmanisBasedZman(startOfDay, endOfDay, 10.75)
 
     /**
-     * This method returns *plag hamincha*, that is 10.75 * [*shaos zmaniyos*][shaahZmanisGra]
+     * This method returns *plag hamincha*, that is 10.75 * [*shaos zmaniyos*][shaahZmanisGRA]
      * (solar hours) after [sunrise] or [sea level sunrise][seaLevelSunrise] (depending on
      * the [isUseElevation] setting), according to the *[GRA](https://en.wikipedia.org/wiki/Vilna_Gaon)*. Plag hamincha is the earliest time that *Shabbos* can be started.
      * The day is calculated from [sea level sunrise][seaLevelSunrise] to [sea level][seaLevelSunrise] or [sunrise] to [sunset][sunset] (depending on the [isUseElevation]
      *
-     * @see .getPlagHamincha
-     * @see ComplexZmanimCalendar.getPlagHaminchaBaalHatanya
+     * @see .plagHaminchaGRA
+     * @see ComprehensiveZmanimCalendar.plagHaminchaBaalHatanya
      * @return the `Date` of the time of *plag hamincha*. If the calculation can't be computed such as
      * in the Arctic Circle where there is at least one day a year where the sun does not rise, and one where it
      * does not set, a null will be returned. See detailed explanation on top of the
      * [AstronomicalCalendar] documentation.
      */
-    val plagHamincha: Zman.DateBased
+    val plagHaminchaGRA: Zman.DateBased
         get() = Zman.DateBased(
             ZmanDefinition(
                 ZmanType.PLAG_HAMINCHA,
@@ -662,8 +782,11 @@ open class ZmanimCalendar(
                 listOf(ZmanAuthority.GRA)
             )
         ) {
-            getPlagHamincha(elevationAdjustedSunrise, elevationAdjustedSunset)
+            plagHaminchaGRAInstant
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("plagHaminchaGRA"))
+    val plagHamincha: Zman.DateBased get() = plagHaminchaGRA
 
     /**
      * A method that returns a *shaah zmanis* ([temporal hour][temporalHour]) according to
@@ -680,9 +803,9 @@ open class ZmanimCalendar(
      * @see .temporalHour
      * @see seaLevelSunrise
      * @see .seaLevelSunset
-     * @see ComplexZmanimCalendar.shaahZmanisBaalHatanya
+     * @see ComprehensiveZmanimCalendar.shaahZmanisBaalHatanya
      */
-    val shaahZmanisGra: Zman.ValueBased
+    val shaahZmanisGRA: Zman.ValueBased
         get() = Zman.ValueBased(
             ZmanDefinition(
                 ZmanType.SHAA_ZMANIS,
@@ -691,22 +814,25 @@ open class ZmanimCalendar(
                 listOf(ZmanAuthority.GRA)
             )
         ) {
-            getTemporalHour(elevationAdjustedSunrise, elevationAdjustedSunset).milliseconds
+            getTemporalHour(elevationAdjustedSunrise, elevationAdjustedSunset)
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("shaahZmanisGRA"))
+    val shaahZmanisGra: Zman.ValueBased get() = shaahZmanisGRA
 
     /**
      * A method that returns a *shaah zmanis* (temporal hour) according to the opinion of the *[Magen Avraham (MGA)](https://en.wikipedia.org/wiki/Avraham_Gombinern)* based on a 72 minutes *alos*
      * and *tzais*. This calculation divides the day that runs from dawn to dusk (for *sof zman krias shema* and
      * *tfila*). Dawn for this calculation is 72 minutes before [sunrise] or [sea level sunrise][seaLevelSunrise] (depending on the [isUseElevation] elevation setting) and dusk is 72 minutes after [sunset] or [sea level sunset][seaLevelSunset] (depending on the [isUseElevation] elevation
      * setting). This day is split into 12 equal parts with each part being a *shaah zmanis*. Alternate methods of calculating
-     * a *shaah zmanis* according to the Magen Avraham (MGA) are available in the subclass [ComplexZmanimCalendar].
+     * a *shaah zmanis* according to the Magen Avraham (MGA) are available in the subclass [ComprehensiveZmanimCalendar].
      *
      * @return the `long` millisecond length of a *shaah zmanis*. If the calculation can't be computed
      * such as in the Arctic Circle where there is at least one day a year where the sun does not rise, and one
      * where it does not set, [Long.MIN_VALUE] will be returned. See detailed explanation on top of the
      * [AstronomicalCalendar] documentation.
      */
-    val shaahZmanisMGA: Zman.ValueBased
+    val shaahZmanis72Minutes: Zman.ValueBased
         get() = Zman.ValueBased(
             ZmanDefinition(
                 ZmanType.SHAA_ZMANIS,
@@ -715,8 +841,14 @@ open class ZmanimCalendar(
                 listOf(ZmanAuthority.MGA)
             )
         ) {
-            getTemporalHour(alos72.momentOfOccurrence, tzais72.momentOfOccurrence).milliseconds
+            getTemporalHour(
+                getTimeOffset(elevationAdjustedSunrise, (-72).minutes),
+                getTimeOffset(elevationAdjustedSunset, 72.minutes),
+            )
         }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("shaahZmanis72Minutes"))
+    val shaahZmanisMGA: Zman.ValueBased get() = shaahZmanis72Minutes
 
     /**
      * This is a utility method to determine if the current Date (date-time) passed in has a *melacha* (work) prohibition.
@@ -729,23 +861,37 @@ open class ZmanimCalendar(
      * @param inIsrael whether to use Israel holiday scheme or not
      *
      * @return true if *melacha* is prohibited or false if it is not.
+     * @throws IllegalStateException if it depends on a sunset or a *tzais* that does not occur, near the poles.
      *
      * @see JewishCalendar.isAssurBemelacha
      * @see JewishCalendar.hasCandleLighting
      * @see JewishCalendar.setInIsrael
      */
+    fun isAssurBemelacha(currentTime: Instant, tzais: Instant?, inIsrael: Boolean = false): Boolean {
+        val jewishCalendar = JewishCalendar(localDate, inIsrael)
+        val needsSunset = jewishCalendar.hasCandleLighting // erev Shabbos, Yom Tov or Yom Tov sheni
+        val needsTzais = jewishCalendar.isAssurBemelacha // Shabbos or Yom Tov
+        val sunset = if (needsSunset) elevationAdjustedSunset else null
+        val isSunsetMissing = needsSunset && sunset == null
+        // tzais does not matter once past shkiah on erev Shabbos or Yom Tov
+        val isTzaisMissing = needsTzais && tzais == null && (sunset == null || currentTime < sunset)
+        check(!isSunsetMissing && !isTzaisMissing) {
+            "Whether melacha is prohibited can't be determined: there is no " +
+                (if (isSunsetMissing) "sunset" else "tzais") + " on $localDate at this location"
+        }
+        if (sunset != null && currentTime >= sunset) return true
+        return needsTzais && tzais != null && currentTime <= tzais
+    }
+
+    @Deprecated("Renamed as in KosherJava", ReplaceWith("isAssurBemelacha(currentTime, tzais, inIsrael)"))
     fun isAssurBemlacha(currentTime: Instant, tzais: Instant, inIsrael: Boolean): Boolean =
-        JewishCalendar(localDateTime.date, inIsrael)
-            .run {
-                hasCandleLighting && currentTime >= elevationAdjustedSunset!! || //erev shabbos, YT or YT sheni and after shkiah
-                        isAssurBemelacha && currentTime <= tzais //is shabbos or YT and it is before tzais
-            }
+        isAssurBemelacha(currentTime, tzais, inIsrael)
 
     /**
      * A generic utility method for calculating any *shaah zmanis* (temporal hour) based *zman* with the
      * day defined as the start and end of day (or night) and the number of *shaahos zmaniyos* passed to the
-     * method. This simplifies the code in other methods such as [.getPlagHamincha] and cuts down on
-     * code replication. As an example, passing [sunrise] and [sunset][sunset] or [][seaLevelSunrise] and [sea level sunset][seaLevelSunset] (depending on the
+     * method. This simplifies the code in other methods such as [.plagHaminchaGRA] and cuts down on
+     * code replication. As an example, passing [sunrise] and [sunset][sunset] or [seaLevelSunrise] and [sea level sunset][seaLevelSunset] (depending on the
      * [isUseElevation] elevation setting) and 10.75 hours to this method will return *plag mincha*
      * according to the opinion of the *[GRA](https://en.wikipedia.org/wiki/Vilna_Gaon)*.
      *
@@ -763,28 +909,131 @@ open class ZmanimCalendar(
      * where it does not set, a null will be  returned. See detailed explanation on top of the [] documentation.
      */
     fun getShaahZmanisBasedZman(startOfDay: Instant?, endOfDay: Instant?, hours: Double): Instant? =
-        getTimeOffset(startOfDay, /*shaa zmanis:*/getTemporalHour(startOfDay, endOfDay) * hours)
+        getTimeOffset(startOfDay, getTemporalHour(startOfDay, endOfDay)?.timesHours(hours))
 
-    open val allZmanim by lazy {
-        listOf(
-            tzais,
-            alosHashachar,
-            alos72,
-            chatzos,
-            sofZmanShmaGRA,
-            sofZmanShmaMGA,
-            tzais72,
-            candleLighting,
-            sofZmanTfilaGRA,
-            sofZmanTfilaMGA,
-            minchaGedola,
-            minchaKetana,
-            plagHamincha
-        )
+    /**
+     * The latest time to eat *chametz* on *erev Pesach*, 4 *shaos zmaniyos* into the day from [startOfDay] to [endOfDay], or
+     * null on any other day. See [getSofZmanTfila] for [synchronous].
+     */
+    fun getSofZmanAchilasChametz(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? =
+        if (isErevPesach) getSofZmanTfila(startOfDay, endOfDay, synchronous) else null
+
+    /**
+     * The latest time to burn *chametz* on *erev Pesach*, 5 *shaos zmaniyos* into the day from [startOfDay] to [endOfDay], or
+     * null on any other day. See [getSofZmanTfila] for [synchronous].
+     */
+    fun getSofZmanBiurChametz(startOfDay: Instant?, endOfDay: Instant?, synchronous: Boolean = false): Instant? = when {
+        !isErevPesach -> null
+        isUseAstronomicalChatzosForOtherZmanim && synchronous -> getHalfDayBasedZman(startOfDay, chatzosHayomInstant, 5.0)
+        else -> getShaahZmanisBasedZman(startOfDay, endOfDay, 5.0)
     }
 
-    open val allShaosZmaniyos by lazy {
-        listOf(shaahZmanisGra, shaahZmanisMGA)
+    private val isErevPesach: Boolean get() = JewishCalendar(localDate).isErevPesach
+
+    /**
+     * The time [hours] *shaos zmaniyos* into half a day, each being a sixth of the time from [startOfHalfDay] to
+     * [endOfHalfDay]: from sunrise or *alos* to *chatzos*, or from *chatzos* to sunset or *tzais*. A negative number of hours
+     * counts back from the end of the half day.
+     */
+    fun getHalfDayBasedZman(startOfHalfDay: Instant?, endOfHalfDay: Instant?, hours: Double): Instant? = getTimeOffset(
+        if (hours >= 0) startOfHalfDay else endOfHalfDay,
+        getHalfDayBasedShaahZmanis(startOfHalfDay, endOfHalfDay)?.timesHours(hours),
+    )
+
+    /** The *shaah zmanis* of half a day: a sixth of the time from [startOfHalfDay] to [endOfHalfDay]. */
+    fun getHalfDayBasedShaahZmanis(startOfHalfDay: Instant?, endOfHalfDay: Instant?): Duration? =
+        if (startOfHalfDay == null || endOfHalfDay == null) null else (endOfHalfDay - startOfHalfDay) / 6
+
+    /**
+     * *Alos* (dawn) or *tzais* (dusk) as a number of [*shaos zmaniyos*][shaahZmanisGRA] before sunrise, for negative [hours],
+     * or after sunset, for positive ones. Null for 0, that does not tell which of the two it is.
+     */
+    fun getZmanisBasedOffset(hours: Double): Instant? {
+        if (hours == 0.0) return null
+        val sunrise = elevationAdjustedSunrise
+        val sunset = elevationAdjustedSunset
+        return getTimeOffset(if (hours > 0) sunset else sunrise, getTemporalHour(sunrise, sunset)?.timesHours(hours))
+    }
+
+    /**
+     * How many *shaos zmaniyos* the sun takes to reach [degrees] below the horizon after sea level sunset, if [sunset] is
+     * true, or from there to sea level sunrise. For *alos* and *tzais* of 16.1° in Jerusalem around the equinox, it is 1.2.
+     *
+     * @return the number of hours, or [Double.MIN_VALUE] if the sun does not rise, set or reach these degrees.
+     */
+    fun getPercentOfShaahZmanisFromDegrees(degrees: Double, sunset: Boolean): Double {
+        val twilight =
+            if (sunset) getSunsetOffsetByDegrees(GEOMETRIC_ZENITH + degrees)
+            else getSunriseOffsetByDegrees(GEOMETRIC_ZENITH + degrees)
+        val rise = seaLevelSunrise?.toEpochMilliseconds() ?: return Double.MIN_VALUE
+        val set = seaLevelSunset?.toEpochMilliseconds() ?: return Double.MIN_VALUE
+        val twilightMillis = twilight?.toEpochMilliseconds() ?: return Double.MIN_VALUE
+        val shaahZmanis = (set - rise) / 12.0
+        return (if (sunset) twilightMillis - set else rise - twilightMillis) / shaahZmanis
+    }
+
+    /** [zman], or null if it is after sunset, as on a very short winter day near the poles. */
+    protected fun nullIfAfterSunset(zman: Instant?): Instant? {
+        if (zman == null) return null
+        val sunset = elevationAdjustedSunset
+        return if (sunset != null && zman > sunset) null else zman
+    }
+
+    internal val plagHaminchaGRAInstant: Instant?
+        get() = getPlagHamincha(elevationAdjustedSunrise, elevationAdjustedSunset, synchronous = true)
+
+    /** [zman], or [plagHaminchaGRA] if it is before it, as on a very short winter day near the poles. */
+    protected fun getPlagHaminchaGRAIfBeforePlagHaminchaGRA(zman: Instant?): Instant? {
+        if (zman == null) return null
+        val plagHamincha = plagHaminchaGRAInstant
+        return if (plagHamincha != null && zman < plagHamincha) plagHamincha else zman
+    }
+
+    /** Every *zman* of the class, in no particular order. They are only calculated once their value is read. */
+    open val allZmanim: List<Zman.DateBased>
+        get() = listOf(
+            tzaisGeonim8Point5Degrees,
+            alos16Point1Degrees,
+            alos72Minutes,
+            chatzosHayom,
+            chatzosHayomAsHalfDay,
+            chatzosHalayla,
+            sofZmanShmaGRA,
+            sofZmanShmaMGA72Minutes,
+            tzais72Minutes,
+            candleLighting,
+            sofZmanTfilaGRA,
+            sofZmanTfilaMGA72Minutes,
+            minchaGedolaGRA,
+            minchaKetanaGRA,
+            plagHaminchaGRA,
+        )
+
+    /** Every length of a *shaah zmanis* of the class, in no particular order. */
+    open val allShaosZmaniyos: List<Zman.ValueBased>
+        get() = listOf(shaahZmanisGRA, shaahZmanis72Minutes)
+
+    override fun copy(): ZmanimCalendar = copySettingsTo(
+        ZmanimCalendar(geoLocation.copy(), isUseElevation, candleLightingOffset, localDate)
+    ).also { copyChatzosSettingsTo(it) }
+
+    internal fun copyChatzosSettingsTo(other: ZmanimCalendar) {
+        other.isUseAstronomicalChatzos = isUseAstronomicalChatzos
+        other.isUseAstronomicalChatzosForOtherZmanim = isUseAstronomicalChatzosForOtherZmanim
+    }
+
+    override fun equals(other: Any?): Boolean = super.equals(other) && other is ZmanimCalendar &&
+        isUseElevation == other.isUseElevation &&
+        isUseAstronomicalChatzos == other.isUseAstronomicalChatzos &&
+        isUseAstronomicalChatzosForOtherZmanim == other.isUseAstronomicalChatzosForOtherZmanim &&
+        candleLightingOffset == other.candleLightingOffset
+
+    override fun hashCode(): Int {
+        var result = super.hashCode()
+        result = 31 * result + isUseElevation.hashCode()
+        result = 31 * result + isUseAstronomicalChatzos.hashCode()
+        result = 31 * result + isUseAstronomicalChatzosForOtherZmanim.hashCode()
+        return 31 * result + candleLightingOffset.hashCode()
     }
 
     companion object {
@@ -796,16 +1045,16 @@ open class ZmanimCalendar(
          * 72 minutes before [sunrise] in Jerusalem [around the equinox / equilux](https://kosherjava.com/2022/01/12/equinox-vs-equilux-zmanim-calculations/) is
          * 16.1 below [geometric zenith][AstronomicalCalendar.GEOMETRIC_ZENITH].
          *
-         * @see alosHashachar
-         * @see ComplexZmanimCalendar.getAlos16Point1Degrees
-         * @see ComplexZmanimCalendar.getTzais16Point1Degrees
-         * @see ComplexZmanimCalendar.getSofZmanShmaMGA16Point1Degrees
-         * @see ComplexZmanimCalendar.getSofZmanTfilaMGA16Point1Degrees
-         * @see ComplexZmanimCalendar.getMinchaGedola16Point1Degrees
-         * @see ComplexZmanimCalendar.getMinchaKetana16Point1Degrees
-         * @see ComplexZmanimCalendar.getPlagHamincha16Point1Degrees
-         * @see ComplexZmanimCalendar.getPlagAlos16Point1ToTzaisGeonim7Point083Degrees
-         * @see ComplexZmanimCalendar.getSofZmanShmaAlos16Point1ToSunset
+         * @see alos16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.alos16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.tzais16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.sofZmanShmaMGA16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.sofZmanTfilaMGA16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.minchaGedola16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.minchaKetana16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.plagHamincha16Point1Degrees
+         * @see ComprehensiveZmanimCalendar.plagAlos16Point1DegreesToTzaisGeonim7Point083Degrees
+         * @see ComprehensiveZmanimCalendar.sofZmanShmaAlos16Point1ToSunset
          */
         const val ZENITH_16_POINT_1: Double = GEOMETRIC_ZENITH + 16.1
 
@@ -816,9 +1065,16 @@ open class ZmanimCalendar(
          * is 8.5 below [geometric zenith][AstronomicalCalendar.GEOMETRIC_ZENITH]. The *[Ohr Meir](https://www.worldcat.org/oclc/29283612)* considers this the time that 3 small stars are visible,
          * which is later than the required 3 medium stars.
          *
-         * @see tzais
-         * @see ComplexZmanimCalendar.getTzaisGeonim8Point5Degrees
+         * @see tzaisGeonim8Point5Degrees
+         * @see ComprehensiveZmanimCalendar.tzaisGeonim8Point5Degrees
          */
         const val ZENITH_8_POINT_5: Double = GEOMETRIC_ZENITH + 8.5
     }
 }
+/** A duration multiplied by a number of hours, truncated to a nanosecond as in KosherJava, where Kotlin rounds. */
+internal fun Duration.timesHours(hours: Double): Duration =
+    truncate(inWholeNanoseconds.toDouble() * hours).toLong().nanoseconds
+
+/** A number of minutes, truncated to a nanosecond as in KosherJava, where Kotlin rounds. */
+internal fun minutesOf(minutes: Double): Duration =
+    truncate(minutes * AstronomicalCalendar.NANOS_PER_MINUTE).toLong().nanoseconds

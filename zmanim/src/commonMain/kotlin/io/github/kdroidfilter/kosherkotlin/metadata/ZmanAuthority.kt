@@ -1,6 +1,6 @@
 package io.github.kdroidfilter.kosherkotlin.metadata
 
-import io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar
+import io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar
 import io.github.kdroidfilter.kosherkotlin.ZmanDescriptionFormatter
 
 /**
@@ -14,7 +14,7 @@ open class ZmanAuthority(val name: String): ZmanCalculationMethod {
     data class AccordingTo(val authority: ZmanAuthority? = null, val accordingTo: ZmanAuthority, val calculationMethod: ZmanCalculationMethod? = null): ZmanAuthority("${authority?.name ?: calculationMethod?.valueToString()} according to ${accordingTo.name}")
     infix fun accordingTo(accordingTo: ZmanAuthority) = AccordingTo(this, accordingTo)
 
-    data class AteretTorah(val minutes: Double = ComplexZmanimCalendar.ATERET_TORAH_DEFAULT_OFFSET): ZmanAuthority( //TODO this is duplicated with FixedDuration.AteretTorah
+    data class AteretTorah(val minutes: Double = ComprehensiveZmanimCalendar.ATERET_TORAH_DEFAULT_OFFSET): ZmanAuthority( //TODO this is duplicated with FixedDuration.AteretTorah
         ZmanDescriptionFormatter.shortDescriptionAteretTorah(minutes)
     )
 
@@ -26,6 +26,7 @@ open class ZmanAuthority(val name: String): ZmanCalculationMethod {
     object AHAVAT_SHALOM: ZmanAuthority(Strings.AHAVAT_SHALOM)
     object ARUCH_HASHULCHAN: ZmanAuthority(Strings.ARUCH_HASHULCHAN)
     object BAAL_HATANYA: ZmanAuthority(Strings.BAAL_HATANYA)
+    object BEN_ISH_CHAI: ZmanAuthority(Strings.BEN_ISH_CHAI)
     object BICK: ZmanAuthority(Strings.BICK)
     object CHASSAN_SOFER: ZmanAuthority(Strings.CHASSAN_SOFER)
     object CHAVAS_YAIR: ZmanAuthority(Strings.CHAVAS_YAIR)
@@ -64,6 +65,7 @@ open class ZmanAuthority(val name: String): ZmanCalculationMethod {
     object SHULCHAN_ARUCH: ZmanAuthority(Strings.SHULCHAN_ARUCH)
     object SHAKOW: ZmanAuthority(Strings.SHAKOW)
     object SHOR: ZmanAuthority(Strings.SHOR)
+    object TESHUVOS_VEHANHAGOS: ZmanAuthority(Strings.TESHUVOS_VEHANHAGOS)
     object WEISS: ZmanAuthority(Strings.WEISS)
     object YAAVETZ: ZmanAuthority(Strings.YAAVETZ)
     object YEREIM: ZmanAuthority(Strings.YEREIM)
@@ -78,6 +80,7 @@ open class ZmanAuthority(val name: String): ZmanCalculationMethod {
         const val ARUCH_HASHULCHAN = "Aruch Hashulchan"
         const val ATERET_TORAH = "Ateret Torah"
         const val BAAL_HATANYA = "Ba'al HaTanya"
+        const val BEN_ISH_CHAI = "Ben Ish Chai"
         const val BICK = "Rabbi Avraham Yehoshua Bick"
         const val OHR_HACHAIM = "Luach HaMaor Ohr HaChaim (Rabbi Ovadia Yosef)"
         const val CHASSAN_SOFER = "Chassan Sofer"
@@ -115,6 +118,7 @@ open class ZmanAuthority(val name: String): ZmanCalculationMethod {
         const val SHACH = "The Shach"
         const val SHAKOW = "Rabbi Yaakov Shakow (Luach Ikvei Hayom)"
         const val SHOR = "Rabbi Dovid Shor (Ayeles Hashachar Al Zmanim U'Shiurim)"
+        const val TESHUVOS_VEHANHAGOS = "Rabbi Moshe Sternbuch (Teshuvos Vehanhagos)"
         const val WEISS = "Rabbi Yaakov Gershon Weiss (Yom Valayla Shel Torah)"
         const val YAAVETZ = "Rabbi Yaakov Emden (Yaavetz)"
         const val YEREIM = "Sefer Yereim (Rabbi Eliezer of Metz)"

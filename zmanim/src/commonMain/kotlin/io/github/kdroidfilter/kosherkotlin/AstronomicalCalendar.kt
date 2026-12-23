@@ -1,6 +1,6 @@
 /*
  * Zmanim Java API
- * Copyright (C) 2004-2023 Eliyahu Hershfeld
+ * Copyright (C) 2004-2026 Eliyahu Hershfeld
  *
  * This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General
  * Public License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option)
@@ -17,681 +17,345 @@ package io.github.kdroidfilter.kosherkotlin
 
 import io.github.kdroidfilter.kosherkotlin.util.AstronomicalCalculator
 import io.github.kdroidfilter.kosherkotlin.util.GeoLocation
-import kotlinx.datetime.*
+import io.github.kdroidfilter.kosherkotlin.util.SolarEvent
+import io.github.kdroidfilter.kosherkotlin.util.toEpochDay
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.todayIn
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.truncate
+import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
 
 /**
- * A Java calendar that calculates astronomical times such as [sunrise], [sunset] and twilight times. This class contains a [Calendar][calendar] and can therefore use the standard
- * Calendar functionality to change dates etc. The calculation engine used to calculate the astronomical times can be
- * changed to a different implementation by implementing the abstract [AstronomicalCalculator] and setting it with
- * the [astronomicalCalculator]. A number of different calculation engine
- * implementations are included in the util package.
- * **Note:** There are times when the algorithms can't calculate proper values for sunrise, sunset and twilight. This
- * is usually caused by trying to calculate times for areas either very far North or South, where sunrise / sunset never
- * happen on that date. This is common when calculating twilight with a deep dip below the horizon for locations as far
- * south of the North Pole as London, in the northern hemisphere. The sun never reaches this dip at certain times of the
- * year. When the calculations encounter this condition a null will be returned when a
- * `[Date]` is expected and [Long.MIN_VALUE] when a `long` is expected. The
- * reason that `Exception`s are not thrown in these cases is because the lack of a rise/set or twilight is
- * not an exception, but an expected condition in many parts of the world.
+ * A calendar that calculates astronomical times such as [sunrise], [sunset] and twilight, at a [geoLocation] and on a
+ * [localDate]. The calculations are those of the [astronomicalCalculator], which can be replaced: the util package has
+ * several.
  *
- * Here is a simple example of how to use the API to calculate sunrise.
- * First create the Calendar for the location you would like to calculate sunrise or sunset times for:
+ * **Note:** near the poles, there are days on which the sun does not rise or does not set, and more of them on which it
+ * does not reach a given twilight. This is not an error, but an expected condition: the times of such a day are `null`.
  *
- * <pre>
- * String locationName = &quot;Lakewood, NJ&quot;;
- * double latitude = 40.0828; // Lakewood, NJ
- * double longitude = -74.2094; // Lakewood, NJ
- * double elevation = 20; // optional elevation correction in Meters
- * // the String parameter in timeZone has to be a valid timezone listed in
- * // [TimeZone.getAvailableIDs]
- * TimeZone timeZone = TimeZone.getTimeZone(&quot;America/New_York&quot;);
- * GeoLocation location = new GeoLocation(locationName, latitude, longitude, elevation, timeZone);
- * AstronomicalCalendar ac = new AstronomicalCalendar(location);
-</pre> *
+ * ```
+ * val location = GeoLocation("Lakewood, NJ", 40.0721, -74.2400, 15.0, TimeZone.of("America/New_York"))
+ * val calendar = AstronomicalCalendar(location, LocalDate(2027, 2, 8))
+ * val sunrise: Instant? = calendar.sunrise
+ * ```
  *
- * To get the time of sunrise, first set the date you want (if not set, the date will default to today):
- *
- * <pre>
- * ac.calendar.set(Calendar.MONTH, Calendar.FEBRUARY);
- * ac.calendar.set(Calendar.DAY_OF_MONTH, 8);
- * Date sunrise = ac.getSunrise();
-</pre> *
- *
- *
- * @author  Eliyahu Hershfeld 2004 - 2023
+ * @property geoLocation the location to calculate for
+ * @author © Eliyahu Hershfeld 2004 - 2026
  */
 open class AstronomicalCalendar(
-
-    /**
-     * A method that returns the currently set [GeoLocation] which contains location information used for the
-     * astronomical calculations.
-     *
-     * @return Returns the geoLocation.
-     */
-    /**
-     * Sets the [GeoLocation] `Object` to be used for astronomical calculations.
-     *
-     * @param geoLocation
-     * The geoLocation to set.
-     * @todo Possibly adjust for horizon elevation. It may be smart to just have the calculator check the GeoLocation
-     * though it doesn't really belong there.
-     */
-    /**
-     * the [GeoLocation] used for calculations.
-     */
-    var geoLocation: GeoLocation
+    var geoLocation: GeoLocation = GeoLocation(),
+    localDate: LocalDate = Clock.System.todayIn(geoLocation.timeZone),
 ) {
+    /** The date to calculate for, at the location. */
+    open var localDate: LocalDate = localDate
 
-    /**
-     * The Java Calendar encapsulated by this class to track the current date used by the class
-     */
-    open var localDateTime: LocalDateTime = kotlin.time.Clock.System.now().toLocalDateTime(geoLocation.timeZone)
-    /**
-     * The internal [AstronomicalCalculator] used for calculating solar based times.
-     * A method to set the [AstronomicalCalculator] used for astronomical calculations. The Zmanim package ships
-     * with a number of different implementations of the `abstract` [AstronomicalCalculator] based on
-     * different algorithms, including the default [com.kosherjava.zmanim.util.NOAACalculator] based on [NOAA's](https://noaa.gov) implementation of Jean Meeus's algorithms as well as [] based on the [US
-     * Naval Observatory's](https://www.cnmoc.usff.navy.mil/usno/) algorithm,. This allows easy runtime switching and comparison of different algorithms.
-     *
-     */
+    /** The date to calculate for, as the start of its day. The time of a date set here is ignored, as it always was. */
+    @Deprecated("The calculations only depend on the date", ReplaceWith("localDate"))
+    var localDateTime: LocalDateTime
+        get() = LocalDateTime(localDate, MIDNIGHT)
+        set(value) {
+            localDate = value.date
+        }
+
+    /** The calculator of the solar times. The default is the [NOAACalculator][io.github.kdroidfilter.kosherkotlin.util.NOAACalculator]. */
     var astronomicalCalculator: AstronomicalCalculator = AstronomicalCalculator.default
 
     /**
-     * The [sunrise] method returns an [Instant] representing the
-     * [elevation adjusted][AstronomicalCalculator.getElevationAdjustment] sunrise time. The zenith used
-     * for the calculation uses [geometric zenith][AstronomicalCalendar.GEOMETRIC_ZENITH] of 90 plus
-     * [AstronomicalCalculator.getElevationAdjustment]. This is adjusted by the
-     * [AstronomicalCalculator] to add approximately 50/60 of a degree to account for 34 archminutes of refraction
-     * and 16 archminutes for the sun's radius for a total of [90.83333˚][AstronomicalCalculator.adjustZenith].
-     * See documentation for the specific implementation of the [AstronomicalCalculator] that you are using.
+     * Sunrise, adjusted for the [elevation][GeoLocation.elevation] of the location: the upper limb of the sun appears on
+     * the horizon, with the center of the sun at a zenith of 90° and about 50 arc minutes.
      *
-     * @return null if sunrise can't be computed (see [getUTCSunrise]).
-     * Otherwise, the [Instant] representing the exact sunrise time. If the calculation can't be computed such as
-     * in the Arctic Circle where there is at least one day a year where the sun does not rise, and one where it
-     * does not set, a null will be returned. See detailed explanation on top of the page.
-     * @see AstronomicalCalculator.adjustZenith
-     *
-     * @see [seaLevelSunrise]
-     * @see AstronomicalCalendar.getUTCSunrise
+     * @see seaLevelSunrise
      */
-    val sunrise: Instant?
-        get() = getUTCSunrise(GEOMETRIC_ZENITH)
-            .takeUnless { it.isNaN() }
-            ?.let { getDateFromTime(it, true) }
+    val sunrise: Instant? get() = instantFromTime(getUTCSunrise(GEOMETRIC_ZENITH), SolarEvent.SUNRISE)
+
+    /** [Sunrise][sunrise] without an adjustment for the elevation, the base of the *shaos zmaniyos* unless told otherwise. */
+    val seaLevelSunrise: Instant? get() = seaLevelSunriseOn(localDate)
+
+    /** The beginning of [civil twilight](https://en.wikipedia.org/wiki/Twilight#Civil_twilight), at a [zenith][CIVIL_ZENITH] of 96°. */
+    val beginCivilTwilight: Instant? get() = getSunriseOffsetByDegrees(CIVIL_ZENITH)
+
+    /** The beginning of [nautical twilight](https://en.wikipedia.org/wiki/Twilight#Nautical_twilight), at a [zenith][NAUTICAL_ZENITH] of 102°. */
+    val beginNauticalTwilight: Instant? get() = getSunriseOffsetByDegrees(NAUTICAL_ZENITH)
+
+    /** The beginning of [astronomical twilight](https://en.wikipedia.org/wiki/Twilight#Astronomical_twilight), at a [zenith][ASTRONOMICAL_ZENITH] of 108°. */
+    val beginAstronomicalTwilight: Instant? get() = getSunriseOffsetByDegrees(ASTRONOMICAL_ZENITH)
+
+    /** Sunset, adjusted for the [elevation][GeoLocation.elevation] of the location. See [sunrise]. */
+    val sunset: Instant? get() = instantFromTime(getUTCSunset(GEOMETRIC_ZENITH), SolarEvent.SUNSET)
+
+    /** [Sunset][sunset] without an adjustment for the elevation. */
+    val seaLevelSunset: Instant? get() = instantFromTime(getUTCSeaLevelSunset(GEOMETRIC_ZENITH), SolarEvent.SUNSET)
+
+    /** The end of civil twilight, at a [zenith][CIVIL_ZENITH] of 96°. */
+    val endCivilTwilight: Instant? get() = getSunsetOffsetByDegrees(CIVIL_ZENITH)
+
+    /** The end of nautical twilight, at a [zenith][NAUTICAL_ZENITH] of 102°. */
+    val endNauticalTwilight: Instant? get() = getSunsetOffsetByDegrees(NAUTICAL_ZENITH)
+
+    /** The end of astronomical twilight, at a [zenith][ASTRONOMICAL_ZENITH] of 108°. */
+    val endAstronomicalTwilight: Instant? get() = getSunsetOffsetByDegrees(ASTRONOMICAL_ZENITH)
 
     /**
-     * A method that returns the sunrise without [elevation][AstronomicalCalculator.getElevationAdjustment]. Non-sunrise and sunset calculations such as dawn and dusk, depend on the amount of visible light,
-     * something that is not affected by elevation. This method returns sunrise calculated at sea level. This forms the
-     * base for dawn calculations that are calculated as a dip below the horizon before sunrise.
-     *
-     * @return null if [geoLocation] is null or sunrise can't be computer (see [getUTCSunrise]). (TODO null check: is this a good contract?)
-     * Otherwise, the `Date` representing the exact sea-level sunrise time. If the calculation can't be computed
-     * such as in the Arctic Circle where there is at least one day a year where the sun does not rise, and one
-     * where it does not set, a null will be returned. See detailed explanation on top of the page.
-     * @see [sunrise]
-     *
-     * @see [getUTCSeaLevelSunrise]
-     *
-     * @see .seaLevelSunset
-     */
-    val seaLevelSunrise: Instant?
-        get() = getUTCSeaLevelSunrise(GEOMETRIC_ZENITH)
-            .takeUnless { it.isNaN() }
-            ?.let { getDateFromTime(it, true) }
-
-    /**
-     * A method that returns the beginning of [civil twilight](https://en.wikipedia.org/wiki/Twilight#Civil_twilight)
-     * (dawn) using a zenith of [96˚][.CIVIL_ZENITH].
-     *
-     * @return The `Date` of the beginning of civil twilight using a zenith of 96. If the calculation
-     * can't be computed, null will be returned. See detailed explanation on top of the page.
-     * @see .CIVIL_ZENITH
-     */
-    val beginCivilTwilight: Instant?
-        get() = getSunriseOffsetByDegrees(CIVIL_ZENITH)
-
-    /**
-     * A method that returns the beginning of [nautical twilight](https://en.wikipedia.org/wiki/Twilight#Nautical_twilight) using a zenith of [NAUTICAL_ZENITH].
-     *
-     * @return The `Date` of the beginning of nautical twilight using a zenith of 102. If the
-     * calculation can't be computed null will be returned. See detailed explanation on top of the page.
-     * @see .NAUTICAL_ZENITH
-     */
-    val beginNauticalTwilight: Instant?
-        get() = getSunriseOffsetByDegrees(io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.NAUTICAL_ZENITH)
-
-    /**
-     * A method that returns the beginning of [astronomical twilight](https://en.wikipedia.org/wiki/Twilight#Astronomical_twilight) using a zenith of
-     * [108˚][.ASTRONOMICAL_ZENITH].
-     *
-     * @return The `Date` of the beginning of astronomical twilight using a zenith of 108. If the
-     * calculation can't be computed, null will be returned. See detailed explanation on top of the page.
-     * @see .ASTRONOMICAL_ZENITH
-     */
-    val beginAstronomicalTwilight: Instant?
-        get() = getSunriseOffsetByDegrees(io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.ASTRONOMICAL_ZENITH)
-
-    /**
-     * The getSunset method Returns a `Date` representing the
-     * [elevation adjusted][AstronomicalCalculator.getElevationAdjustment] sunset time. The zenith used for
-     * the calculation uses [geometric zenith][AstronomicalCalendar.GEOMETRIC_ZENITH] of 90 plus
-     * [AstronomicalCalculator.getElevationAdjustment]. This is adjusted by the
-     * [AstronomicalCalculator] to add approximately 50/60 of a degree to account for 34 archminutes of refraction
-     * and 16 archminutes for the sun's radius for a total of [90.83333˚][AstronomicalCalculator.adjustZenith].
-     * See documentation for the specific implementation of the [AstronomicalCalculator] that you are using. Note:
-     * In certain cases the calculates sunset will occur before sunrise. This will typically happen when a timezone
-     * other than the local timezone is used (calculating Los Angeles sunset using a GMT timezone for example). In this
-     * case the sunset date will be incremented to the following date.
-     *
-     * @return the `Date` representing the exact sunset time. If the calculation can't be computed such as in
-     * the Arctic Circle where there is at least one day a year where the sun does not rise, and one where it
-     * does not set, a null will be returned. See detailed explanation on top of the page.
-     * @see AstronomicalCalculator.adjustZenith
-     *
-     * @see [seaLevelSunset]
-     * @see AstronomicalCalendar.getUTCSunset
-     */
-    val sunset: Instant?
-        get() = getUTCSunset(GEOMETRIC_ZENITH)
-            .takeUnless { it.isNaN() }
-            ?.let { getDateFromTime(it, false) }
-
-    /**
-     * A method that returns the sunset without [elevation][AstronomicalCalculator.getElevationAdjustment]. Non-sunrise and sunset calculations such as dawn and dusk, depend on the amount of visible light,
-     * something that is not affected by elevation. This method returns sunset calculated at sea level. This forms the
-     * base for dusk calculations that are calculated as a dip below the horizon after sunset.
-     *
-     * @return the `Date` representing the exact sea-level sunset time. If the calculation can't be computed
-     * such as in the Arctic Circle where there is at least one day a year where the sun does not rise, and one
-     * where it does not set, a null will be returned. See detailed explanation on top of the page.
-     * @see AstronomicalCalendar.sunset
-     *
-     * @see AstronomicalCalendar.getUTCSeaLevelSunset
-     * @see sunset
-     */
-    val seaLevelSunset: Instant?
-        get() = getUTCSeaLevelSunset(GEOMETRIC_ZENITH)
-            .takeUnless { it.isNaN() }
-            ?.let { getDateFromTime(it, false) }
-
-    /**
-     * A method that returns the end of [civil twilight](https://en.wikipedia.org/wiki/Twilight#Civil_twilight)
-     * using a zenith of [96˚][.CIVIL_ZENITH].
-     *
-     * @return The `Date` of the end of civil twilight using a zenith of [96˚][.CIVIL_ZENITH]. If
-     * the calculation can't be computed, null will be returned. See detailed explanation on top of the page.
-     * @see CIVIL_ZENITH
-     */
-    val endCivilTwilight: Instant?
-        get() = getSunsetOffsetByDegrees(CIVIL_ZENITH)
-
-    /**
-     * A method that returns the end of nautical twilight using a zenith of [102˚][.NAUTICAL_ZENITH].
-     *
-     * @return The `Date` of the end of nautical twilight using a zenith of [102˚][.NAUTICAL_ZENITH]
-     * . If the calculation can't be computed, null will be returned. See detailed explanation on top of the
-     * page.
-     * @see NAUTICAL_ZENITH
-     */
-    val endNauticalTwilight: Instant?
-        get() = getSunsetOffsetByDegrees(io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.NAUTICAL_ZENITH)
-
-    /**
-     * A method that returns the end of astronomical twilight using a zenith of [108˚][.ASTRONOMICAL_ZENITH].
-     *
-     * @return the `Date` of the end of astronomical twilight using a zenith of [108˚][ASTRONOMICAL_ZENITH]. If the calculation can't be computed, null will be returned. See detailed explanation on top
-     * of the page.
-     * @see .ASTRONOMICAL_ZENITH
-     */
-    val endAstronomicalTwilight: Instant?
-        get() = getSunsetOffsetByDegrees(io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.ASTRONOMICAL_ZENITH)
-
-    /**
-     * A utility method that returns the time of an offset by degrees below or above the horizon of
-     * [sunrise]. Note that the degree offset is from the vertical, so for a calculation of 14
-     * before sunrise, an offset of 14 + [AstronomicalCalendar.GEOMETRIC_ZENITH] = 104 would have to be passed as a parameter.
-     *
-     * @param offsetZenith
-     * the degrees before [sunrise] to use in the calculation. For time after sunrise use
-     * negative numbers. Note that the degree offset is from the vertical, so for a calculation of 14
-     * before sunrise, an offset of 14 + [AstronomicalCalendar.GEOMETRIC_ZENITH] = 104 would have to be passed as a
-     * parameter.
-     * @return The [Date] of the offset after (or before) [sunrise]. If the calculation
-     * can't be computed such as in the Arctic Circle where there is at least one day a year where the sun does
-     * not rise, and one where it does not set, a null will be returned. See detailed explanation on top of the
-     * page.
+     * The time before sunrise at which the center of the sun is at [offsetZenith]. A zenith of 14° below the horizon is
+     * [GEOMETRIC_ZENITH] + 14. It is the geometric position of the sun: neither its radius nor the refraction count.
      */
     fun getSunriseOffsetByDegrees(offsetZenith: Double): Instant? =
-        getUTCSunrise(offsetZenith)
-            .takeUnless { it.isNaN() }
-            ?.let { getDateFromTime(it, true) }
+        instantFromTime(getUTCSunrise(offsetZenith), SolarEvent.SUNRISE)
 
-    /**
-     * A utility method that returns the time of an offset by degrees below or above the horizon of [sunset][sunset]. Note that the degree offset is from the vertical, so for a calculation of 14 after sunset, an
-     * offset of 14 + [AstronomicalCalendar.GEOMETRIC_ZENITH] = 104 would have to be passed as a parameter.
-     *
-     * @param offsetZenith
-     * the degrees after [sunset] to use in the calculation. For time before sunset use negative
-     * numbers. Note that the degree offset is from the vertical, so for a calculation of 14 after
-     * sunset, an offset of 14 + [AstronomicalCalendar.GEOMETRIC_ZENITH] = 104 would have to be passed as a parameter.
-     * @return The [Date]of the offset after (or before) [sunset]. If the calculation can't
-     * be computed such as in the Arctic Circle where there is at least one day a year where the sun does not
-     * rise, and one where it does not set, a null will be returned. See detailed explanation on top of the
-     * page.
-     */
+    /** The time after sunset at which the center of the sun is at [offsetZenith]. See [getSunriseOffsetByDegrees]. */
     fun getSunsetOffsetByDegrees(offsetZenith: Double): Instant? =
-        getUTCSunset(offsetZenith)
-            .takeUnless { it.isNaN() }
-            ?.let { getDateFromTime(it, false) }
+        instantFromTime(getUTCSunset(offsetZenith), SolarEvent.SUNSET)
 
     /**
-     * The time the sun is [degrees] below (negative: above) the apparent horizon of [sea level sunrise][seaLevelSunrise],
-     * rather than the geometric one that [getSunriseOffsetByDegrees] measures from: the
-     * [calculator's horizon][AstronomicalCalculator.horizonZenith], with its refraction and solar radius, is the zero.
-     * Some luchot give their degree-based zmanim this way.
-     *
-     * @return null where the sun never gets there. See detailed explanation on top of the page.
+     * The time before sunrise at which the sun is [degrees] below its position at [seaLevelSunrise], rather than below the
+     * geometric horizon as in [getSunriseOffsetByDegrees]. 0° is sea level sunrise.
      */
     fun getSunriseOffsetByDegreesBelowHorizon(degrees: Double): Instant? =
-        getSunriseOffsetByDegrees(astronomicalCalculator.horizonZenith(adjustedLocalDate.date, geoLocation, true, false) + degrees)
+        getSunriseOffsetByDegrees(astronomicalCalculator.horizonZenith(adjustedLocalDate) + degrees)
 
-    /** Evening counterpart of [getSunriseOffsetByDegreesBelowHorizon], below the apparent horizon of [seaLevelSunset]. */
+    /** The time after sunset at which the sun is [degrees] below its position at [seaLevelSunset]. */
     fun getSunsetOffsetByDegreesBelowHorizon(degrees: Double): Instant? =
-        getSunsetOffsetByDegrees(astronomicalCalculator.horizonZenith(adjustedLocalDate.date, geoLocation, false, false) + degrees)
-    /**
-     * A constructor that takes in [geolocation](https://en.wikipedia.org/wiki/Geolocation) information as a
-     * parameter. The default [AstronomicalCalculator][AstronomicalCalculator.default] used for solar
-     * calculations is the the [com.kosherjava.zmanim.util.NOAACalculator].
-     *
-     * @param geoLocation
-     * The location information used for calculating astronomical sun times.
-     *
-     * @see .setAstronomicalCalculator
-     */
-    /**
-     * Default constructor will set a default [geoLocation], a default
-     * [AstronomicalCalculator][AstronomicalCalculator.default] and default the LocalDate to the current date.
-     *//*
-    init {
-        astronomicalCalculator
-    }*/
+        getSunsetOffsetByDegrees(astronomicalCalculator.horizonZenith(adjustedLocalDate) + degrees)
 
-    /**
-     * A method that returns the sunrise in UTC time without correction for time zone offset from GMT and without using
-     * daylight savings time.
-     *
-     * @param zenith
-     * the degrees below the horizon. For time after sunrise use negative numbers.
-     * @return The time in the format: 18.75 for 18:45:00 UTC/GMT. If the calculation can't be computed such as in the
-     * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
-     * not set, [Double.NaN] will be returned. See detailed explanation on top of the page.
-     */
+    /** The UTC hour, as a fraction, of the sunrise through [zenith], or `NaN`. Adjusted for the elevation at a zenith of 90°. */
     fun getUTCSunrise(zenith: Double): Double =
-        astronomicalCalculator.getUTCSunrise(adjustedLocalDate.date, geoLocation, zenith, true)
+        astronomicalCalculator.getCachedUTCSunrise(adjustedLocalDate, geoLocation, zenith, true)
 
-    /**
-     * A method that returns the sunrise in UTC time without correction for time zone offset from GMT and without using
-     * daylight savings time. Non-sunrise and sunset calculations such as dawn and dusk, depend on the amount of visible
-     * light, something that is not affected by elevation. This method returns UTC sunrise calculated at sea level. This
-     * forms the base for dawn calculations that are calculated as a dip below the horizon before sunrise.
-     *
-     * @param zenith
-     * the degrees below the horizon. For time after sunrise use negative numbers.
-     * @return The time in the format: 18.75 for 18:45:00 UTC/GMT. If the calculation can't be computed such as in the
-     * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
-     * not set, [Double.NaN] will be returned. See detailed explanation on top of the page.
-     * @see AstronomicalCalendar.getUTCSunrise
-     *
-     * @see AstronomicalCalendar.getUTCSeaLevelSunset
-     */
+    /** The UTC hour, as a fraction, of the sunrise through [zenith], or `NaN`. Never adjusted for the elevation. */
     fun getUTCSeaLevelSunrise(zenith: Double): Double =
-        astronomicalCalculator.getUTCSunrise(adjustedLocalDate.date, geoLocation, zenith, false)
+        astronomicalCalculator.getCachedUTCSunrise(adjustedLocalDate, geoLocation, zenith, false)
 
-    /**
-     * A method that returns the sunset in UTC time without correction for time zone offset from GMT and without using
-     * daylight savings time.
-     *
-     * @param zenith
-     * the degrees below the horizon. For time after sunset use negative numbers.
-     * @return The time in the format: 18.75 for 18:45:00 UTC/GMT. If the calculation can't be computed such as in the
-     * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
-     * not set, [Double.NaN] will be returned. See detailed explanation on top of the page.
-     * @see AstronomicalCalendar.getUTCSeaLevelSunset
-     */
+    /** The UTC hour, as a fraction, of the sunset through [zenith], or `NaN`. Adjusted for the elevation at a zenith of 90°. */
     fun getUTCSunset(zenith: Double): Double =
-        astronomicalCalculator.getUTCSunset(adjustedLocalDate.date, geoLocation, zenith, true)
+        astronomicalCalculator.getCachedUTCSunset(adjustedLocalDate, geoLocation, zenith, true)
 
-    /**
-     * A method that returns the sunset in UTC time without correction for elevation, time zone offset from GMT and
-     * without using daylight savings time. Non-sunrise and sunset calculations such as dawn and dusk, depend on the
-     * amount of visible light, something that is not affected by elevation. This method returns UTC sunset calculated
-     * at sea level. This forms the base for dusk calculations that are calculated as a dip below the horizon after
-     * sunset.
-     *
-     * @param zenith
-     * the degrees below the horizon. For time before sunset use negative numbers.
-     * @return The time in the format: 18.75 for 18:45:00 UTC/GMT. If the calculation can't be computed such as in the
-     * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
-     * not set, [Double.NaN] will be returned. See detailed explanation on top of the page.
-     * @see AstronomicalCalendar.getUTCSunset
-     *
-     * @see AstronomicalCalendar.getUTCSeaLevelSunrise
-     */
+    /** The UTC hour, as a fraction, of the sunset through [zenith], or `NaN`. Never adjusted for the elevation. */
     fun getUTCSeaLevelSunset(zenith: Double): Double =
-        astronomicalCalculator.getUTCSunset(adjustedLocalDate.date, geoLocation, zenith, false)
+        astronomicalCalculator.getCachedUTCSunset(adjustedLocalDate, geoLocation, zenith, false)
 
-    /**
-     * A method that returns an [elevation adjusted][AstronomicalCalculator.getElevationAdjustment]
-     * temporal (solar) hour. The day from [sunrise] to [sunset] is split into 12
-     * equal parts with each one being a temporal hour.
-     *
-     * @see sunrise
-     * @see sunset
-     * @see getTemporalHour
-     * @return the `long` millisecond length of a temporal hour. If the calculation can't be computed,
-     * [Long.MIN_VALUE] will be returned. See detailed explanation on top of the page.
-     *
-     * @see getTemporalHour
-     */
-    val temporalHour: Long
-        get() = getTemporalHour(seaLevelSunrise, seaLevelSunset)
+    /** A twelfth of the day from [seaLevelSunrise] to [seaLevelSunset], or `null` if one of them does not occur. */
+    val temporalHour: Duration? get() = getTemporalHour(seaLevelSunrise, seaLevelSunset)
 
-    /**
-     * A utility method that will allow the calculation of a temporal (solar) hour based on the sunrise and sunset
-     * passed as parameters to this method. An example of the use of this method would be the calculation of a
-     * non-elevation adjusted temporal hour by passing in [sea level sunrise][seaLevelSunrise] and
-     * [sea level sunset][seaLevelSunset] as parameters.
-     *
-     * @param startOfday
-     * The start of the day.
-     * @param endOfDay
-     * The end of the day.
-     *
-     * @return the `long` millisecond length of the temporal hour. If the calculation can't be computed a
-     * [Long.MIN_VALUE] will be returned. See detailed explanation on top of the page.
-     *
-     * @see temporalHour
-     */
-    fun getTemporalHour(startOfday: Instant?, endOfDay: Instant?): Long {
-        if (startOfday == null || endOfDay == null) {
-            return Long.MIN_VALUE
-        }
-        return (endOfDay.toEpochMilliseconds() - startOfday.toEpochMilliseconds()) / 12
-    }
+    /** A twelfth of the time from [startOfDay] to [endOfDay], or `null` if one of them is. */
+    fun getTemporalHour(startOfDay: Instant?, endOfDay: Instant?): Duration? =
+        if (startOfDay == null || endOfDay == null) null else (endOfDay - startOfDay) / 12
 
-    /**
-     * A method that returns sundial or solar noon. It occurs when the Sun is [transiting](https://en.wikipedia.org/wiki/Transit_%28astronomy%29) the [celestial meridian](https://en.wikipedia.org/wiki/Meridian_%28astronomy%29). The calculations used by
-     * this class depend on the [AstronomicalCalculator] used. If this calendar instance is [astronomicalCalculator] to use the [com.kosherjava.zmanim.util.NOAACalculator]
-     * (the default) it will calculate astronomical noon. If the calendar instance is  to use the
-     * [com.kosherjava.zmanim.util.SunTimesCalculator], that does not have code to calculate astronomical noon, the
-     * sun transit is calculated as halfway between sea level sunrise and sea level sunset, which can be slightly off the
-     * real transit time due to changes in declination (the lengthening or shortening day). See [The Definition of Chatzos](https://kosherjava.com/2020/07/02/definition-of-chatzos/) for details on the proper
-     * definition of solar noon / midday.
-     *
-     * @return The `Date` representing Sun's transit. If the calculation can't be computed such as in the
-     * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
-     * not set, null will be returned. See detailed explanation on top of the page.
-     * @see sunTransit
-     * @see temporalHour
-     */
+    /** Solar noon, when the sun transits the meridian of the location. It differs by a few seconds from [half the day][getSunTransit]. */
     val sunTransit: Instant?
-        get() = astronomicalCalculator
-            .getUTCNoon(adjustedLocalDate.date/*.also { println("kAdjusted: $it") }*/, geoLocation)/*.also { println("kNoon: $it") }*/
-            .takeUnless { it.isNaN() }
-            ?.let { getDateFromTime(it, false) }
+        get() = instantFromTime(astronomicalCalculator.getCachedUTCNoon(adjustedLocalDate, geoLocation), SolarEvent.NOON)
 
-    /**
-     * A method that returns sundial or solar noon. It occurs when the Sun is [transiting](https://en.wikipedia.org/wiki/Transit_%28astronomy%29) the [celestial meridian](https://en.wikipedia.org/wiki/Meridian_%28astronomy%29). In this class it is
-     * calculated as halfway between the sunrise and sunset passed to this method. This time can be slightly off the
-     * real transit time due to changes in declination (the lengthening or shortening day).
-     *
-     * @param startOfDay
-     * the start of day for calculating the sun's transit. This can be sea level sunrise, visual sunrise (or
-     * any arbitrary start of day) passed to this method.
-     * @param endOfDay
-     * the end of day for calculating the sun's transit. This can be sea level sunset, visual sunset (or any
-     * arbitrary end of day) passed to this method.
-     *
-     * @return the `Date` representing Sun's transit. If the calculation can't be computed such as in the
-     * Arctic Circle where there is at least one day a year where the sun does not rise, and one where it does
-     * not set, null will be returned. See detailed explanation on top of the page.
-     */
-    fun getSunTransit(startOfDay: Instant?, endOfDay: Instant?): Instant? =
-        io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.getTimeOffset(
-            startOfDay,
-            getTemporalHour(startOfDay, endOfDay) * 6
-        )
+    /** Solar midnight, the lower transit of the sun, at the end of [localDate]: usually after 12:00 AM. */
+    val solarMidnight: Instant?
+        get() = instantFromTime(astronomicalCalculator.getCachedUTCMidnight(adjustedLocalDate, geoLocation), SolarEvent.MIDNIGHT)
 
-    /**
-     * A method that returns a [Date] from the time passed in as a parameter.
-     *
-     * @param time
-     * The time to be set as the time for the `Date`. The time expected is in the format: 18.75
-     * for 6:45:00 PM.
-     * @param isSunrise true if the time is sunrise and false if it is sunset
-     * @return The Date. null if [time] is [Double.NaN]
-     */
-    protected fun getDateFromTime(time: Double, isSunrise: Boolean): Instant? {
-//        println("getDateFromTime($time, $isSunrise)")
-        if (time.isNaN()) {
-            return null
-        }
-        var calculatedTime: Double = time
-        val adjustedLocalDate = this.adjustedLocalDate
-        val timeZone = TimeZone.UTC
-        var cal = LocalDateTime(adjustedLocalDate.date, LocalTime(0,0,0)).toInstant(timeZone)
-        val hours = calculatedTime.toInt() // retain only the hours
-        calculatedTime -= hours.toDouble()
-
-        // retain only the minutes
-        calculatedTime *= 60
-        val minutes = calculatedTime.toInt()
-        calculatedTime -= minutes.toDouble()
-
-        // retain only the seconds
-        calculatedTime *= 60
-        val seconds = calculatedTime.toInt()
-        calculatedTime -= seconds.toDouble() // remaining milliseconds
-//        println("Hours: $hours, Minutes: $minutes, Seconds: $seconds, Milliseconds: $calculatedTime")
-        // Check if a date transition has occurred, or is about to occur - this indicates the date of the event is
-        // actually not the target date, but the day prior or after
-        val localTimeHours = (geoLocation.longitude / 15).toInt()
-//        println("Local Time Hours: $localTimeHours")
-//        println("Cal1: $cal")
-        if (isSunrise && localTimeHours.plus(hours) > 18)
-            cal = cal.plus(DatePeriod(days = -1), timeZone)
-        else if (!isSunrise && localTimeHours.plus(hours) < 6)
-            cal = cal.plus(DatePeriod(days = 1), timeZone)
-//        println("Cal2: $cal")
-//        val dt = cal.toLocalDateTime(timeZone)
-        return cal.plus(DateTimePeriod(0,0,0, hours, minutes, seconds, (calculatedTime * 1000).milliseconds.inWholeNanoseconds), timeZone)
+    /** The time halfway between [startOfDay] and [endOfDay], or `null` if one of them is. */
+    fun getSunTransit(startOfDay: Instant?, endOfDay: Instant?): Instant? {
+        val temporalHour = getTemporalHour(startOfDay, endOfDay) ?: return null
+        return getTimeOffset(startOfDay, temporalHour * 6)
     }
 
     /**
-     * Returns the dip below the horizon before sunrise that matches the offset minutes on passed in as a parameter. For
-     * example passing in 72 minutes for a calendar set to the equinox in Jerusalem returns a value close to 16.1
-     * Please note that this method is very slow and inefficient and should NEVER be used in a loop. TODO: Improve
-     * efficiency.
+     * The time at which the sun is due east, for an [azimuth] of 90°, or due west, for 270°, or `null` if it never is, as
+     * in winter out of the tropics.
      *
-     * @param minutes
-     * offset
-     * @return the degrees below the horizon before sunrise that match the offset in minutes passed it as a parameter.
-     * @see getSunsetSolarDipFromOffset
+     * @throws IllegalArgumentException for any other azimuth.
      */
-    fun getSunriseSolarDipFromOffset(minutes: Double): Double {
-        var offsetByDegrees: Instant? = seaLevelSunrise
-        val offsetByTime: Instant? = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.getTimeOffset(
-            seaLevelSunrise,
-            -(minutes * io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.MINUTE_MILLIS)
+    fun getTimeAtAzimuth90Or270(azimuth: Double): Instant? = instantFromTime(
+        astronomicalCalculator.getTimeAtAzimuth(adjustedLocalDate, geoLocation, azimuth),
+        if (azimuth == 90.0) SolarEvent.SUNRISE else SolarEvent.SUNSET,
+    )
+
+    /** [seaLevelSunrise] on another [date]. */
+    internal fun seaLevelSunriseOn(date: LocalDate): Instant? {
+        val adjusted = adjust(date)
+        return instantFromTime(
+            astronomicalCalculator.getCachedUTCSunrise(adjusted, geoLocation, GEOMETRIC_ZENITH, false), SolarEvent.SUNRISE, adjusted
         )
+    }
+
+    /**
+     * The instant of [time], the UTC hour of [event], or `null` for a `NaN`. A UTC hour does not say on which day it is:
+     * the local time at which the event is expected does.
+     */
+    private fun instantFromTime(time: Double, event: SolarEvent, date: LocalDate = adjustedLocalDate): Instant? {
+        if (time.isNaN()) return null
+        val localHours = geoLocation.longitude / 15 + time
+        val days = when (event) {
+            SolarEvent.SUNRISE -> if (localHours > 18) -1 else if (localHours <= -6) 1 else 0
+            SolarEvent.SUNSET -> if (localHours < 6) 1 else if (localHours >= 30) -1 else 0
+            SolarEvent.MIDNIGHT -> if (localHours < 12) 1 else 0
+            SolarEvent.NOON -> if (localHours < 0) 1 else if (localHours > 24) -1 else 0
+        }
+        // A day of nanoseconds is exact in a Double, which JavaScript handles far faster than a Long.
+        val nanos = floor(time * NANOS_PER_HOUR + 0.5)
+        val seconds = floor(nanos / 1e9)
+        return Instant.fromEpochSeconds(
+            ((date.toEpochDay() + days) * 86400.0 + seconds).toLong(), (nanos - seconds * 1e9).toInt()
+        )
+    }
+
+    /**
+     * How many degrees below the horizon the sun is, [minutes] before [seaLevelSunrise], to 0.0001°. A negative number of
+     * minutes is after sunrise, and gives negative degrees. `NaN` if the sun does not rise, or beyond 30°.
+     */
+    @Deprecated("Slow, and only meant for research. Use getSolarElevation of the calculator instead")
+    fun getSunriseSolarDipFromOffset(minutes: Double): Double =
+        solarDipFromOffset(minutes, seaLevelSunrise, -1.0, ::getUncachedSunrise)
+
+    /** How many degrees below the horizon the sun is, [minutes] after [seaLevelSunset]. See [getSunriseSolarDipFromOffset]. */
+    @Deprecated("Slow, and only meant for research. Use getSolarElevation of the calculator instead")
+    fun getSunsetSolarDipFromOffset(minutes: Double): Double =
+        solarDipFromOffset(minutes, seaLevelSunset, 1.0, ::getUncachedSunset)
+
+    // The search goes through hundreds of zeniths, that would only evict the useful ones from the cache.
+    private fun getUncachedSunrise(zenith: Double): Instant? =
+        instantFromTime(astronomicalCalculator.getUTCSunrise(adjustedLocalDate, geoLocation, zenith, true), SolarEvent.SUNRISE)
+
+    private fun getUncachedSunset(zenith: Double): Instant? =
+        instantFromTime(astronomicalCalculator.getUTCSunset(adjustedLocalDate, geoLocation, zenith, true), SolarEvent.SUNSET)
+
+    /**
+     * The first multiple of 0.0001° at or past the time [minutes] away from [horizon], in the [direction] of the night.
+     * The degrees are summed one step at a time, as in KosherJava, to round like it, but the time is only calculated every
+     * [DIP_STRIDE] steps, then on the steps of the stride that goes past.
+     */
+    private fun solarDipFromOffset(minutes: Double, horizon: Instant?, direction: Double, timeAt: (Double) -> Instant?): Double {
+        if (minutes == 0.0) return 0.0
+        if (minutes.isNaN() || horizon == null) return Double.NaN
+        val target = (horizon + truncate(direction * minutes * NANOS_PER_MINUTE).toLong().nanoseconds).toEpochMilliseconds()
+        val step = if (minutes > 0.0) DIP_STEP else -DIP_STEP
+        val isForward = (direction > 0) == (minutes > 0.0)
+
+        // Whether the search ends at these degrees: at the target, or with a NaN
+        fun isPast(degrees: Double): Boolean {
+            val time = timeAt(GEOMETRIC_ZENITH + degrees)?.toEpochMilliseconds() ?: return true
+            return abs(degrees) > MAX_DIP || if (isForward) time >= target else time <= target
+        }
+
+        val stride = DoubleArray(DIP_STRIDE)
         var degrees = 0.0
-        val incrementor = 0.0001 //TODO upstream uses BigDecimal
-        while (
-            offsetByDegrees == null ||
-            (
-                    (minutes < 0.0 && offsetByDegrees < offsetByTime!!) ||
-                            (minutes > 0.0 && offsetByDegrees > offsetByTime!!)
-                    )
-        ) {
-            degrees = if (minutes > 0.0) degrees + incrementor else degrees - incrementor
-            offsetByDegrees = getSunriseOffsetByDegrees(GEOMETRIC_ZENITH + degrees)
+        while (true) {
+            for (i in 0 until DIP_STRIDE) {
+                degrees += step
+                stride[i] = degrees
+            }
+            if (!isPast(degrees)) continue
+            var low = 0
+            var high = DIP_STRIDE - 1
+            while (low < high) {
+                val middle = (low + high) / 2
+                if (isPast(stride[middle])) high = middle else low = middle + 1
+            }
+            val result = stride[low]
+            return if (abs(result) > MAX_DIP || timeAt(GEOMETRIC_ZENITH + result) == null) Double.NaN else result
         }
-        return degrees
     }
 
     /**
-     * Returns the dip below the horizon after sunset that matches the offset minutes on passed in as a parameter. For
-     * example passing in 72 minutes for a calendar set to the equinox in Jerusalem returns a value close to 16.1
-     * Please note that this method is very slow and inefficient and should NEVER be used in a loop. TODO: Improve
-     * efficiency.
-     *
-     * @param minutes
-     * offset
-     * @return the degrees below the horizon after sunset that match the offset in minutes passed it as a parameter.
-     * @see getSunriseSolarDipFromOffset
+     * The instant at which the [local mean time](https://en.wikipedia.org/wiki/Local_mean_time) of the location, that of
+     * its longitude, is [localTime] on [localDate].
      */
-    fun getSunsetSolarDipFromOffset(minutes: Double): Double {
-        var offsetByDegrees: Instant? = seaLevelSunset
-        val offsetByTime: Instant? = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.getTimeOffset(
-            seaLevelSunset, minutes * io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.MINUTE_MILLIS
-        )
-        var degrees = 0.0
-        val incrementor = 0.001 //TODO upstream uses BigDecimal
-        while (
-            offsetByDegrees == null ||
-            minutes > 0.0 && offsetByDegrees < offsetByTime!! ||
-            minutes < 0.0 && offsetByDegrees > offsetByTime!!
-        ) {
-            degrees = if (minutes > 0.0) degrees + incrementor else degrees - incrementor
-            offsetByDegrees = getSunsetOffsetByDegrees(GEOMETRIC_ZENITH + degrees)
-        }
-        return degrees
+    fun getLocalMeanTime(localTime: LocalTime): Instant {
+        val offset = truncate(geoLocation.longitude * 4 * NANOS_PER_MINUTE).toLong().nanoseconds
+        return LocalDateTime(adjustedLocalDate, localTime).toInstant(TimeZone.UTC) - offset
     }
 
-    /**
-     * Adjusts the `LocalDate` to deal with edge cases where the location crosses the antimeridian.
-     *
-     * @see GeoLocation.antimeridianAdjustment
-     * @return the adjusted LocalDate
-     */
-    internal val adjustedLocalDate: LocalDateTime
+    private class AdjustedDate(val date: LocalDate, val longitude: Double, val timeZone: TimeZone, val adjusted: LocalDate)
+
+    // Every time of the day needs it, and looking up a time zone costs more than the rest of the calculation.
+    private var lastAdjustedDate: AdjustedDate? = null
+
+    /** [localDate], moved by a day in the time zones on the other side of the [antimeridian][GeoLocation.getAntimeridianAdjustment]. */
+    protected val adjustedLocalDate: LocalDate
         get() {
-            val offset = geoLocation.antimeridianAdjustment
-//            println("koffset: $offset")
-            return if (offset == 0) localDateTime
-            else localDateTime
-                .toInstant(geoLocation.timeZone)
-                .plus(DatePeriod(days = offset), geoLocation.timeZone)
-                .toLocalDateTime(geoLocation.timeZone)
+            val date = localDate
+            val location = geoLocation
+            lastAdjustedDate?.let {
+                if ((it.date === date || it.date == date) && it.longitude == location.longitude &&
+                    (it.timeZone === location.timeZone || it.timeZone == location.timeZone)
+                ) return it.adjusted
+            }
+            return adjust(date).also { lastAdjustedDate = AdjustedDate(date, location.longitude, location.timeZone, it) }
         }
 
-    /**
-     * @return an XML formatted representation of the class. It returns the default output of the
-     * [toXML][com.kosherjava.zmanim.util.ZmanimFormatter.toXML] method.
-     * @see com.kosherjava.zmanim.util.ZmanimFormatter.toXML
-     * @see Object.toString
-     */
-//    override fun toString(): String = ZmanimFormatter.toXML(this)
+    private fun adjust(date: LocalDate): LocalDate {
+        val days = geoLocation.getAntimeridianAdjustment(LocalDateTime(date, MIDNIGHT).toInstant(geoLocation.timeZone))
+        return if (days == 0) date else date.plus(days, DateTimeUnit.DAY)
+    }
 
-    /**
-     * @return a JSON formatted representation of the class. It returns the default output of the
-     * [toJSON][com.kosherjava.zmanim.util.ZmanimFormatter.toJSON] method.
-     * @see com.kosherjava.zmanim.util.ZmanimFormatter.toJSON
-     * @see Object.toString
-     */
-//    fun toJSON(): String = ZmanimFormatter.toJSON(this)
+    /** 0:00 at the beginning of [localDate]. */
+    protected val midnightLastNight: Instant
+        get() = LocalDateTime(localDate, MIDNIGHT).toInstant(geoLocation.timeZone)
 
-    /**
-     * @see Object.equals
-     */
+    /** 0:00 at the end of [localDate]. */
+    protected val midnightTonight: Instant
+        get() = LocalDateTime(localDate.plus(1, DateTimeUnit.DAY), MIDNIGHT).toInstant(geoLocation.timeZone)
+
+    /** A calendar of the same class with the same settings, that shares none of them. */
+    open fun copy(): AstronomicalCalendar = copySettingsTo(AstronomicalCalendar(geoLocation.copy(), localDate))
+
+    /** Copies the settings of this class that the constructor does not take to [other], for the implementations of [copy]. */
+    internal fun <T : AstronomicalCalendar> copySettingsTo(other: T): T {
+        other.astronomicalCalculator = astronomicalCalculator.copy()
+        return other
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar) return false
-        return localDateTime == other.localDateTime &&
-                geoLocation == other.geoLocation &&
-                astronomicalCalculator == other.astronomicalCalculator
+        if (other !is AstronomicalCalendar || this::class != other::class) return false
+        return localDate == other.localDate && geoLocation == other.geoLocation &&
+            astronomicalCalculator == other.astronomicalCalculator
     }
 
-    /**
-     * @see Object.hashCode
-     */
     override fun hashCode(): Int {
-        var result = 17
-        result =
-            37 * result + this::class.hashCode() // needed or this and subclasses will return identical hash
-        result += 37 * result + localDateTime.hashCode()
-        result += 37 * result + geoLocation.hashCode()
-        result += 37 * result + astronomicalCalculator.hashCode()
-        return result
-    }
-
-    /**
-     * A method that creates a [deep copy](https://en.wikipedia.org/wiki/Object_copy#Deep_copy) of the object.
-     *
-     * @see Object.clone
-     */
-    fun copy(): io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar(
-        geoLocation.copy()
-    ).apply { //TODO copy over date once superclass constructors are figured out
-        this.astronomicalCalculator = astronomicalCalculator.copy()
+        var result = localDate.hashCode()
+        result = 31 * result + geoLocation.hashCode()
+        return 31 * result + astronomicalCalculator.hashCode()
     }
 
     companion object {
-        /**
-         * 90 below the vertical. Used as a basis for most calculations since the location of the sun is 90 below
-         * the horizon at sunrise and sunset.
-         * **Note **: it is important to note that for sunrise and sunset the [adjusted zenith][AstronomicalCalculator.adjustZenith] is required to account for the radius of the sun and refraction. The adjusted zenith should not
-         * be used for calculations above or below 90 since they are usually calculated as an offset to 90.
-         */
+        /** The zenith of the geometric horizon, 90°. The calculators take it to mean sunrise and sunset, and adjust it. */
         const val GEOMETRIC_ZENITH: Double = 90.0
 
-        /** Sun's zenith at civil twilight (96).  */
+        /** The sun's zenith at civil twilight, 96°. */
         const val CIVIL_ZENITH: Double = 96.0
 
-        /** Sun's zenith at nautical twilight (102).  */
+        /** The sun's zenith at nautical twilight, 102°. */
         const val NAUTICAL_ZENITH: Double = 102.0
 
-        /** Sun's zenith at astronomical twilight (108).  */
+        /** The sun's zenith at astronomical twilight, 108°. */
         const val ASTRONOMICAL_ZENITH: Double = 108.0
 
-        /** constant for milliseconds in a minute (60,000)  */
-        const val MINUTE_MILLIS: Long = (60 * 1000).toLong()
+        const val MINUTE_MILLIS: Long = 60_000L
+        const val HOUR_MILLIS: Long = 3_600_000L
 
-        /** constant for milliseconds in an hour (3,600,000)  */
-        const val HOUR_MILLIS: Long = io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.MINUTE_MILLIS * 60
+        internal const val NANOS_PER_MINUTE = 6e10
+        private const val NANOS_PER_HOUR = 3.6e12
 
-        /**
-         * A utility method that returns a date offset by the offset time passed in as a parameter. This method casts the
-         * offset as a `long` and calls [getTimeOffset].
-         *
-         * @param time
-         * the start time
-         * @param offset
-         * the offset in milliseconds to add to the time
-         * @return the [Date]with the offset added to it
-         */
-        fun getTimeOffset(time: Instant?, offset: Double): Instant? =
-            io.github.kdroidfilter.kosherkotlin.AstronomicalCalendar.Companion.getTimeOffset(time, offset.toLong())
+        private const val DIP_STEP = 0.0001
+        private const val MAX_DIP = 30.0
+        private const val DIP_STRIDE = 512
 
-        /**
-         * A utility method that returns a date offset by the offset time passed in. Please note that the level of light
-         * during twilight is not affected by elevation, so if this is being used to calculate an offset before sunrise or
-         * after sunset with the intent of getting a rough "level of light" calculation, the sunrise or sunset time passed
-         * to this method should be sea level sunrise and sunset.
-         *
-         * @param time
-         * the start time
-         * @param offset
-         * the offset in milliseconds to add to the time.
-         * @return the [Date] with the offset in milliseconds added to it, or null if [time] is null or [offset] is [Long.MIN_VALUE]
-         */
-        fun getTimeOffset(time: Instant?, offset: Long): Instant? {
-            if (time == null || offset == Long.MIN_VALUE) {
-                return null
-            }
-            return time + offset.milliseconds
-        }
+        internal val MIDNIGHT = LocalTime(0, 0)
+
+        /** [time] moved by [offset], or `null` if one of them is. */
+        fun getTimeOffset(time: Instant?, offset: Duration?): Instant? =
+            if (time == null || offset == null) null else time + offset
+
+        /** [time] moved by [offset] milliseconds, or `null` if it is or if the offset is [Long.MIN_VALUE]. */
+        @Deprecated("Use a Duration", ReplaceWith("getTimeOffset(time, offset.milliseconds)", "kotlin.time.Duration.Companion.milliseconds"))
+        fun getTimeOffset(time: Instant?, offset: Long): Instant? =
+            if (time == null || offset == Long.MIN_VALUE) null else time + offset.milliseconds
     }
 }

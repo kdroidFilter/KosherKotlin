@@ -21,7 +21,7 @@ class HebrewDateArithmeticTest {
             assertEquals("$date", expected.jewishMonth, hebrew.month.value)
             assertEquals("$date", expected.jewishDayOfMonth, hebrew.dayOfMonth)
             assertEquals(date, hebrew.toLocalDateGregorian())
-            expected.forward(java.util.Calendar.DATE, 1)
+            expected.plusDays(1)
             date = date.plus(1, DateTimeUnit.DAY)
         }
     }

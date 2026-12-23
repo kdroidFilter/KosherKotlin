@@ -15,17 +15,7 @@
  */
 package io.github.kdroidfilter.kosherkotlin.hebrewcalendar
 
-import kotlin.time.Clock
-import kotlin.time.Instant
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
-import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.daysUntil
-import kotlinx.datetime.toInstant
-import kotlin.time.Duration.Companion.days
-
 
 /**
  * This class calculates the [Talmud Yerusalmi](https://en.wikipedia.org/wiki/Jerusalem_Talmud) [Daf Yomi](https://en.wikipedia.org/wiki/Daf_Yomi) page ([Daf]) for the a given date.
@@ -34,21 +24,11 @@ import kotlin.time.Duration.Companion.days
  * @author  Eliyahu Hershfeld 2017 - 2023
  */
 object YerushalmiYomiCalculator {
-    var timeZone = TimeZone.currentSystemDefault()
+    @Deprecated("The daf only depends on the date: this has no effect")
+    var timeZone: TimeZone = TimeZone.currentSystemDefault()
 
-    /**
-     * The start date of the first Daf Yomi Yerushalmi cycle of February 2, 1980 / 15 Shevat, 5740.
-     */
-    private val DAF_YOMI_START_DAY: Instant =
-        LocalDateTime(
-            1980, Month.FEBRUARY, 2,
-            0, 0, 0, 0
-        )
-            .toInstant(timeZone)
-
-
-    /** The number of milliseconds in a day.  */
-    private const val DAY_MILIS: Int = 1000 * 60 * 60 * 24
+    /** The start of the first Daf Yomi Yerushalmi cycle, February 2, 1980 / 15 Shevat, 5740, as an [absolute date][JewishDate.absDate]. */
+    private const val START_DAY = 722_847
 
     /** The number of pages in the Talmud Yerushalmi. */
     private const val WHOLE_SHAS_DAFS: Int = 1554
@@ -74,82 +54,64 @@ object YerushalmiYomiCalculator {
      * if the date is prior to the February 2, 1980, the start of the first Daf Yomi Yerushalmi cycle
      */
     fun getDafYomiYerushalmi(calendar: JewishCalendar): Daf? {
-        val requested = LocalDateTime(
-            calendar.gregorianLocalDate,
-            LocalTime(1, 0, 0)
-        )
-            .toInstant(timeZone)// + 1.days/*to account for year 0?*/
-        var masechta = 0
-        var dafYomi: Daf? = null
-
         // There isn't Daf Yomi on Yom Kippur or Tisha B'Av.
         val yomTovIndex = calendar.yomTovIndex
-        if (yomTovIndex == JewishCalendar.YOM_KIPPUR || yomTovIndex == JewishCalendar.TISHA_BEAV) {
-            return null
+        if (yomTovIndex == JewishCalendar.YOM_KIPPUR || yomTovIndex == JewishCalendar.TISHA_BEAV) return null
+
+        val day = calendar.absDate
+        require(day >= START_DAY) {
+            "${calendar.gregorianLocalDate} is prior to organized Daf Yomi Yerushalmi cycles that started on 1980-02-02"
         }
-        require(requested >= DAF_YOMI_START_DAY) { "$requested is prior to organized Daf Yomi Yerushalmi cycles that started on $DAF_YOMI_START_DAY" }
-
-        // Start to calculate current cycle. init the start day
-        var nextCycle = DAF_YOMI_START_DAY
-        var prevCycle = kotlin.time.Clock.System.now()
-
-        // Go cycle by cycle, until we get the next cycle
-        while (requested > nextCycle) {
-            prevCycle = nextCycle
-
-            // Adds the number of whole shas dafs. and the number of days that not have daf.
-            nextCycle += WHOLE_SHAS_DAFS.days
-            nextCycle += getNumOfSpecialDays(prevCycle, nextCycle).days
+        val cycleStart = cycleOf(day).start
+        var dafNo = day - cycleStart - getNumOfSpecialDays(cycleStart, day)
+        for (masechta in BLATT_PER_MASECHTA.indices) {
+            if (dafNo < BLATT_PER_MASECHTA[masechta]) return Daf(masechta, dafNo + 1)
+            dafNo -= BLATT_PER_MASECHTA[masechta]
         }
-
-        // Get the number of days from cycle start until request.
-        val dafNo = prevCycle.daysUntil(requested, timeZone)
-
-        // Get the number of special day to subtract
-        val specialDays = getNumOfSpecialDays(prevCycle, requested)
-        var total = dafNo - specialDays
-
-        // Finally find the daf.
-        for (j in BLATT_PER_MASECHTA.indices) {
-            if (total < BLATT_PER_MASECHTA[j]) {
-                dafYomi = Daf(masechta, total + 1)
-                break
-            }
-            total -= BLATT_PER_MASECHTA[j]
-            masechta++
-        }
-        return dafYomi
+        return null
     }
 
-    /**
-     * Return the number of special days (Yom Kippur and Tisha Beav) That there is no Daf in this days.
-     * From the last given number of days until given date
-     *
-     * @param start start date to calculate
-     * @param end end date to calculate
-     * @return the number of special days
-     */
-    private fun getNumOfSpecialDays(start: Instant, end: Instant): Int {
+    private class Cycle(val start: Int, val end: Int)
 
-        // Find the start and end Jewish years
-        val startYear = JewishCalendar(start, timeZone).hebrewLocalDate.year
-        val endYear = JewishCalendar(end, timeZone).hebrewLocalDate.year
+    // The cycles can only be counted one by one: the last one used is most often that of the next date
+    private var lastCycle = Cycle(START_DAY, getCycleEnd(START_DAY))
 
-        // Value to return
+    private fun cycleOf(day: Int): Cycle {
+        var cycle = lastCycle
+        if (day in cycle.start..cycle.end) return cycle
+        if (day < cycle.start) cycle = Cycle(START_DAY, getCycleEnd(START_DAY))
+        while (day > cycle.end) cycle = Cycle(cycle.end + 1, getCycleEnd(cycle.end + 1))
+        lastCycle = cycle
+        return cycle
+    }
+
+    /** The last day of the cycle that starts on [start], which the days without a *daf* postpone. */
+    private fun getCycleEnd(start: Int): Int {
+        var end = start + WHOLE_SHAS_DAFS - 1
+        var specialDays = getNumOfSpecialDays(start, end)
+        while (specialDays > 0) {
+            val newStart = end + 1
+            end += specialDays
+            specialDays = getNumOfSpecialDays(newStart, end)
+        }
+        return end
+    }
+
+    /** The number of days without a *daf*, *Yom Kippur* and *Tisha B'Av*, from [start] to [end], both included. */
+    private fun getNumOfSpecialDays(start: Int, end: Int): Int {
         var specialDays = 0
-
-        //Instant of special Dates
-        val yom_kippur = JewishCalendar(5770, 7, 10)
-        val tisha_beav = JewishCalendar(5770, 5, 9)
-
-        // Go over the years and find special dates
-        for (i in startYear..endYear) {
-            yom_kippur.jewishYear = i
-            tisha_beav.jewishYear = i
-            val startToEnd = start..end
-            if (yom_kippur.gregorianLocalDate.atStartOfDayIn(timeZone) in startToEnd) specialDays++
-            if (tisha_beav.gregorianLocalDate.atStartOfDayIn(timeZone) in startToEnd) specialDays++
+        for (year in yearOf(start)..yearOf(end)) {
+            val yomKippur = absDateOf(year, HebrewMonth.TISHREI, 10)
+            var tishaBeav = absDateOf(year, HebrewMonth.AV, 9)
+            if (tishaBeav % 7 == 6) tishaBeav++ // on Shabbos, it is postponed
+            if (yomKippur in start..end) specialDays++
+            if (tishaBeav in start..end) specialDays++
         }
         return specialDays
     }
+
+    private fun yearOf(absDate: Int): Int = hebrewDateOf(absDate - HebrewLocalDate.JEWISH_EPOCH) { year, _, _ -> year }
+
+    private fun absDateOf(year: Int, month: HebrewMonth, dayOfMonth: Int): Int =
+        hebrewElapsedDays(year, month, dayOfMonth) + HebrewLocalDate.JEWISH_EPOCH
 }

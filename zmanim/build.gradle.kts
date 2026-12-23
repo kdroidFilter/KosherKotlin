@@ -45,7 +45,6 @@ kotlin {
         commonMain.dependencies {
             implementation(libs.kotlinx.serialization.json)
             api(libs.kotlinx.datetime)
-            implementation(libs.hebrewnumerals)
         }
 
         commonTest.dependencies {

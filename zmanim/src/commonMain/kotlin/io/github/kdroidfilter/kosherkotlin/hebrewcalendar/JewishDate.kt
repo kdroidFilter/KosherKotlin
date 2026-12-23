@@ -16,10 +16,11 @@
  */
 package io.github.kdroidfilter.kosherkotlin.hebrewcalendar
 
-import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewLocalDate.Companion.toHebrewDate
 import io.github.kdroidfilter.kosherkotlin.util.DateUtils.now
 import kotlinx.datetime.*
 import kotlinx.datetime.number
+import io.github.kdroidfilter.kosherkotlin.util.toEpochDay
+import kotlin.math.floor
 
 /**
  * The JewishDate is the base calendar class, that supports maintenance of a [LocalDateTime]
@@ -68,11 +69,9 @@ open class JewishDate : Comparable<JewishDate> {
      * @param molad the number of chalakim since the beginning of Sunday prior to BaHaRaD
      */
     constructor(molad: Long) {
-        absDateToDate(moladToAbsDate(molad))
-        // long chalakimSince = getChalakimSinceMoladTohu(year, TISHREI);// tishrei
-        val conjunctionDay = (molad / CHALAKIM_PER_DAY.toLong()).toInt()
-        val conjunctionParts = (molad - conjunctionDay * CHALAKIM_PER_DAY.toLong()).toInt()
-        setMoladTime(conjunctionParts)
+        val day = molad / CHALAKIM_PER_DAY
+        setAbsDate(day.toInt() + HebrewLocalDate.JEWISH_EPOCH)
+        setMoladTime((molad - day * CHALAKIM_PER_DAY).toInt())
     }
     /**
      * Creates a Jewish date based on a Jewish year, month and day of month.
@@ -107,6 +106,19 @@ open class JewishDate : Comparable<JewishDate> {
      */
     constructor() {
         resetDate()
+    }
+
+    /** A date that is about to be set. */
+    private constructor(@Suppress("UNUSED_PARAMETER") isUnset: Boolean)
+
+    /** A copy of [other], with the time of its *molad*. */
+    internal constructor(other: JewishDate) {
+        setDate(other.absDate, other.year, other.month, other.day)
+        cachedGregorianDate = other.cachedGregorianDate
+        cachedHebrewDate = other.cachedHebrewDate
+        moladHours = other.moladHours
+        moladMinutes = other.moladMinutes
+        moladChalakim = other.moladChalakim
     }
 
     /**
@@ -144,18 +156,43 @@ open class JewishDate : Comparable<JewishDate> {
      * */
     var moladChalakim = 0
 
-    /**
-     * Computes the Gregorian date from the absolute date. ND+ER
-     * @param absDate the absolute date
-     */
-    private fun absDateToDate(absDate: Int) {
-        var year = absDate / 366 // Search forward year by year from approximate year
-        while (absDate >= gregorianDateToAbsDate(LocalDate(year + 1, 1, 1))) year++
-        var month = 1 // Search forward month by month from January
-        while (absDate > gregorianDateToAbsDate(LocalDate(year, month, getLastDayOfGregorianMonth(month, year)))) month++
-        val dayOfMonth = absDate - gregorianDateToAbsDate(LocalDate(year, month, 1)) + 1
-        setGregorianDate(year, month, dayOfMonth)
+    // The date is kept as Ints, and the LocalDate and the HebrewLocalDate are only built once they are read.
+    private var cachedGregorianDate: LocalDate? = null
+    private var cachedHebrewDate: HebrewLocalDate? = null
+
+    /** The number of days from January 1, 1, that is the day 1: an absolute date, or [Rata Die](https://en.wikipedia.org/wiki/Rata_Die). */
+    var absDate: Int = 0
+        private set
+
+    internal var year: Int = 0
+        private set
+    private var month: HebrewMonth = HebrewMonth.TISHREI
+    private var day: Int = 0
+
+    private fun setAbsDate(absDate: Int) {
+        require(absDate > 0) { "Dates in the BC era are not supported" }
+        setMoladDate(absDate)
     }
+
+    /** Sets the date of a *molad*, the first of which can be before the first supported date. */
+    private fun setMoladDate(absDate: Int) {
+        hebrewDateOf(absDate - HebrewLocalDate.JEWISH_EPOCH) { year, month, day -> setDate(absDate, year, month, day) }
+    }
+
+    private fun setDate(absDate: Int, year: Int, month: HebrewMonth, day: Int) {
+        this.absDate = absDate
+        this.year = year
+        this.month = month
+        this.day = day
+        cachedGregorianDate = null
+        cachedHebrewDate = null
+    }
+
+    /** The day of the week. */
+    val dayOfWeek: DayOfWeek get() = DAYS_OF_WEEK[(absDate - 1).mod(7)]
+
+    /** The day of the week from 1 for Sunday to 7 for *Shabbos*. */
+    internal val jewishDayOfWeek: Int get() = absDate.mod(7) + 1
 
     /**
      * Returns if the year the calendar is set to is a Jewish leap year. Years 3, 6, 8, 11, 14, 17 and 19 in the 19 year
@@ -165,7 +202,7 @@ open class JewishDate : Comparable<JewishDate> {
      * @see isJewishLeapYear
      */
     val isJewishLeapYear: Boolean
-        get() = hebrewLocalDate.year.isJewishLeapYear
+        get() = year.isJewishLeapYear
 
     /**
      * Returns the number of chalakim (parts - 1080 to the hour) from the original hypothetical Molad Tohu to the Jewish
@@ -174,7 +211,7 @@ open class JewishDate : Comparable<JewishDate> {
      * @return the number of chalakim (parts - 1080 to the hour) from the original hypothetical Molad Tohu
      */
     val chalakimSinceMoladTohu: Long
-        get() = getChalakimSinceMoladTohu(hebrewLocalDate.year, hebrewLocalDate.month)
+        get() = getChalakimSinceMoladTohu(year.toLong(), month)
 
     /**
      * Returns the number of days for the current year that the calendar is set to.
@@ -185,7 +222,7 @@ open class JewishDate : Comparable<JewishDate> {
      * @see isJewishLeapYear
      */
     val daysInJewishYear: Int
-        get() = hebrewLocalDate.year.daysInJewishYear
+        get() = year.daysInJewishYear
 
     /**
      * Returns if Cheshvan is long (30 days VS 29 days) for the current year that the calendar is set to. The method
@@ -195,7 +232,7 @@ open class JewishDate : Comparable<JewishDate> {
      * @see isCheshvanLong
      */
     val isCheshvanLong: Boolean
-        get() = hebrewLocalDate.year.isCheshvanLong
+        get() = year.isCheshvanLong
 
     /**
      * Returns if the Kislev is short for the year that this class is set to. The method name isShort is done since in a
@@ -204,7 +241,7 @@ open class JewishDate : Comparable<JewishDate> {
      * @return true if Kislev is short for the year that this class is set to
      */
     val isKislevShort: Boolean
-        get() = hebrewLocalDate.year.isKislevShort
+        get() = year.isKislevShort
 
     /**
      * Returns the Cheshvan and Kislev kviah (whether a Jewish year is short, regular or long). It will return
@@ -227,7 +264,7 @@ open class JewishDate : Comparable<JewishDate> {
      * @return the number of days for the Jewish month that the calendar is currently set to.
      */
     val daysInJewishMonth: Int
-        get() = getDaysInJewishMonth(hebrewLocalDate.month, hebrewLocalDate.year)
+        get() = getDaysInJewishMonth(month, year)
 
     /**
      * Returns the molad for a given year and month. Returns a JewishDate [Object] set to the date of the molad
@@ -241,9 +278,13 @@ open class JewishDate : Comparable<JewishDate> {
      */
     val molad: JewishDate
         get() {
-            val moladDate = JewishDate(chalakimSinceMoladTohu)
-            //println("Molad date kotlin: $moladDate")
-            if (moladDate.moladHours >= 6) moladDate.forward(DateTimeUnit.DAY, 1)
+            // Exact in a Double, that JavaScript handles far faster than a Long
+            val chalakim = CHALAKIM_MOLAD_TOHU + CHALAKIM_PER_MONTH.toDouble() * monthsSinceMoladTohu(year, month)
+            val day = floor(chalakim / CHALAKIM_PER_DAY)
+            val moladDate = JewishDate(isUnset = true)
+            moladDate.setMoladTime((chalakim - day * CHALAKIM_PER_DAY).toInt())
+            // The hours are counted from 6:00 PM: from midnight on, it is the next Gregorian day
+            moladDate.setMoladDate(day.toInt() + HebrewLocalDate.JEWISH_EPOCH + if (moladDate.moladHours >= 6) 1 else 0)
             moladDate.moladHours = (moladDate.moladHours + 18) % 24
             return moladDate
         }
@@ -255,9 +296,10 @@ open class JewishDate : Comparable<JewishDate> {
      * the `LocalDateTime` to set the LocalDate to
      */
     fun setDate(date: LocalDate): JewishDate {
-//        require(LocalDate.get(LocalDate.ERA) != GregorianLocalDate.BC) { ("LocalDates with a BC era are not supported. The year ${LocalDate.get(LocalDate.YEAR)} BC is invalid.") } //TODO how should this be dealt with?
-        gregorianLocalDate = date
-        hebrewLocalDate = date.toHebrewDate()
+        // Before the check of the range, that an Int could overflow
+        require(date.year > 0) { "Dates in the BC era are not supported: $date" }
+        setAbsDate(date.toEpochDay() + ABS_DATE_OF_EPOCH_DAY_0)
+        cachedGregorianDate = date
         return this
     }
 
@@ -281,7 +323,7 @@ open class JewishDate : Comparable<JewishDate> {
      * @return the number of days
      */
     val daysSinceStartOfJewishYear: Int
-        get() = getDaysSinceStartOfJewishYear(hebrewLocalDate.year, hebrewLocalDate.month, hebrewLocalDate.dayOfMonth)
+        get() = absDate - HebrewLocalDate.JEWISH_EPOCH - getJewishCalendarElapsedDays(year)
 
     /**
      * Sets the Gregorian Date, and updates the Jewish date accordingly. Like the Java Calendar A value of 0 is expected
@@ -301,9 +343,7 @@ open class JewishDate : Comparable<JewishDate> {
      * (e.g. February 29 in a leap year)
      */
     fun setGregorianDate(year: Int, month: Int, dayOfMonth: Int): JewishDate {
-        gregorianLocalDate = LocalDate(year, month, dayOfMonth.coerceAtMost(getLastDayOfGregorianMonth(month, year)))
-        hebrewLocalDate = gregorianLocalDate.toHebrewDate()
-        return this
+        return setDate(LocalDate(year, month, dayOfMonth.coerceAtMost(getLastDayOfGregorianMonth(month, year))))
     }
 
     /**
@@ -317,7 +357,7 @@ open class JewishDate : Comparable<JewishDate> {
      * II) to avoid any confusion.
      * @param dayOfMonth
      * the Jewish day of month. valid values are 1-30. If the day of month is set to 30 for a month that only
-     * has 29 days, the day will be set as 29.
+     * has 29 days, an [IllegalArgumentException] is thrown.
      * @throws IllegalArgumentException
      * if a A Jewish date earlier than 18 Teves, 3761 (1/1/1 Gregorian), a month < 1 or > 12 (or 13 on a
      * leap year) or the day of month is < 1 or > 30 is passed in
@@ -327,8 +367,9 @@ open class JewishDate : Comparable<JewishDate> {
         hebrewLocalDate.month,
         hebrewLocalDate.dayOfMonth
     )
+
     fun setJewishDate(year: Long, month: HebrewMonth, dayOfMonth: Int): JewishDate {
-        setJewishDate(year, month, dayOfMonth, 0, 0, 0)
+        setJewishDate(year, month, dayOfMonth, moladHours, moladMinutes, moladChalakim)
         return this
     }
 
@@ -343,7 +384,7 @@ open class JewishDate : Comparable<JewishDate> {
      * II) to avoid any confusion.
      * @param dayOfMonth
      * the Jewish day of month. valid values are 1-30. If the day of month is set to 30 for a month that only
-     * has 29 days, the day will be set as 29.
+     * has 29 days, an [IllegalArgumentException] is thrown.
      *
      * @param hours
      * the hour of the day. Used for Molad calculations
@@ -360,23 +401,12 @@ open class JewishDate : Comparable<JewishDate> {
      * chalakim per minutes, so it would be 44 minutes and 1 chelek in the case of 793 (TaShTzaG).
      */
     fun setJewishDate(year: Long, month: HebrewMonth, dayOfMonth: Int, hours: Int, minutes: Int, chalakim: Int): JewishDate {
-        validateJewishDate(hours, minutes, chalakim)
-        val date = HebrewLocalDate(
-            year,
-            month,
-            dayOfMonth
-                .coerceAtMost(
-
-                    // if 30 is passed for a month that only has 29 days (for example by rolling the month from a month that had 30
-                    // days to a month that only has 29) set the date to 29th
-                    getDaysInJewishMonth(month, year)
-                )
-        )
-        hebrewLocalDate = date
+        validateMoladTime(hours, minutes, chalakim)
+        require(year in 1..MAX_INT_YEAR) { "The year $year is not supported" }
+        setJewishDate(year.toInt(), month, dayOfMonth)
         moladHours = hours
         moladMinutes = minutes
         moladChalakim = chalakim
-        gregorianLocalDate = date.toLocalDateGregorian() 
         return this
     }
 
@@ -385,8 +415,34 @@ open class JewishDate : Comparable<JewishDate> {
      *
      * @return The [LocalDate]
      */
-    lateinit var hebrewLocalDate: HebrewLocalDate
-    lateinit var gregorianLocalDate: LocalDate
+    private fun setJewishDate(year: Int, month: HebrewMonth, dayOfMonth: Int) {
+        val lastMonth = getLastMonthOfJewishYear(year)
+        require(month <= lastMonth) { "$year is not a leap year: it has no $month" }
+        val daysInMonth = getDaysInJewishMonth(month, year)
+        require(dayOfMonth in 1..daysInMonth) {
+            "The day of the month has to be between 1 and $daysInMonth in $month $year: $dayOfMonth is invalid"
+        }
+        val absDate = hebrewElapsedDays(year, month, dayOfMonth) + HebrewLocalDate.JEWISH_EPOCH
+        require(absDate > 0) {
+            "A Jewish date earlier than 18 Teves, 3761 (1/1/1 Gregorian) can't be set: $dayOfMonth $month $year is invalid"
+        }
+        setDate(absDate, year, month, dayOfMonth)
+    }
+
+    /** Sets the date, on the last day of the month if it is shorter than [dayOfMonth]. */
+    private fun setJewishDateInMonth(year: Int, month: HebrewMonth, dayOfMonth: Int = day) =
+        setJewishDate(year, month, dayOfMonth.coerceAtMost(getDaysInJewishMonth(month, year)))
+
+    /** The Jewish date. */
+    var hebrewLocalDate: HebrewLocalDate
+        get() = cachedHebrewDate ?: HebrewLocalDate(year.toLong(), month, day).also { cachedHebrewDate = it }
+        set(value) { setJewishDate(value) }
+
+    /** The Gregorian date. */
+    var gregorianLocalDate: LocalDate
+        get() = cachedGregorianDate
+            ?: LocalDate.fromEpochDays(absDate - ABS_DATE_OF_EPOCH_DAY_0).also { cachedGregorianDate = it }
+        set(value) { setDate(value) }
 
     /**
      * Resets this date to the current system date.
@@ -405,127 +461,95 @@ open class JewishDate : Comparable<JewishDate> {
      */
     override fun toString() = HebrewDateFormatter().format(this)
 
-    /**
-     * Rolls the date, month or year forward by the amount passed in. It modifies both the Gregorian and Jewish dates accordingly.
-     * If manipulation beyond the fields supported here is required, use the [Calendar] class [Calendar.add]
-     * or [Calendar.roll] methods in the following manner.
-     *
-     * <pre>
-     * `
-     * Calendar cal = jewishDate.getTime(); // get a java.util.Calendar representation of the JewishDate
-     * cal.add(Calendar.MONTH, 3); // add 3 Gregorian months
-     * jewishDate.setDate(cal); // set the updated calendar back to this class
-    ` *
-    </pre> *
-     *
-     * @param field the calendar field to be forwarded. The must be [Calendar.DATE], [Calendar.MONTH] or [Calendar.YEAR]
-     * @param amount the positive amount to move forward
-     * @throws IllegalArgumentException if the field is anything besides [Calendar.DATE], [Calendar.MONTH] or [Calendar.YEAR]
-     * or if the amount is less than 1
-     *
-     * @see back
-     * @see Calendar.add
-     * @see Calendar.roll
-     */
-    fun forward(field: DateTimeUnit, amount: Int): JewishDate {
-        require(field == DateTimeUnit.DAY || field == DateTimeUnit.MONTH || field == DateTimeUnit.YEAR) { "Unsupported field was passed to Forward. Only DateTimeUnit.DATE, DateTimeUnit.MONTH or DateTimeUnit.YEAR are supported." }
-        require(amount >= 1) { "JewishDate.forward() does not support amounts less than 1. See JewishDate.back()" }
-        when (field) {
-            DateTimeUnit.DAY -> {
-                // Change Gregorian date
-                for (i in 0 until amount) {
-                    gregorianLocalDate = gregorianLocalDate.plus(1, DateTimeUnit.DAY)
+    /** Moves the date [days] later. They have to be 1 or more: see [minusDays]. */
+    fun plusDays(days: Int): JewishDate {
+        require(days >= 1) { "The number of days to add must be greater than zero. Use minusDays to subtract days." }
+        setAbsDate(absDate + days)
+        return this
+    }
 
-                    // Change the Jewish Date
-                    hebrewLocalDate = if (hebrewLocalDate.dayOfMonth == daysInJewishMonth) {
-                        // if it last day of elul (i.e. last day of Jewish year)
-                        when (hebrewLocalDate.month) {
-                            HebrewMonth.ELUL -> HebrewLocalDate(hebrewLocalDate.year + 1, hebrewLocalDate.month.nextMonth/*wraps*/, 1)
-                            getLastMonthOfJewishYear(hebrewLocalDate.year) -> HebrewLocalDate(hebrewLocalDate.year, HebrewMonth.NISSAN, 1)
-                            else -> HebrewLocalDate(hebrewLocalDate.year, hebrewLocalDate.month.nextMonth, 1)
-                        }
-                    } else { // if not last date of month
-                        hebrewLocalDate.withDayOfMonth(hebrewLocalDate.dayOfMonth + 1)
-                    }
-                }
-            }
-            DateTimeUnit.MONTH -> forwardJewishMonth(amount)
-            DateTimeUnit.YEAR -> jewishYear = hebrewLocalDate.year + amount
-            else -> {
-                throw IllegalArgumentException("Unsupported field was passed to Forward. Only DateTimeUnit.DATE, DateTimeUnit.MONTH or DateTimeUnit.YEAR are supported.")
-            }
-        }
+    /** Moves the date [days] earlier. They have to be 1 or more: see [plusDays]. */
+    fun minusDays(days: Int): JewishDate {
+        require(days >= 1) { "The number of days to subtract must be greater than zero." }
+        setAbsDate(absDate - days)
         return this
     }
 
     /**
-     * Forward the Jewish date by the number of months passed in.
-     * FIXME: Deal with forwarding a date such as 30 Nisan by a month. 30 Iyar does not exist. This should be dealt with similar to
-     * the way that the Java Calendar behaves (not that simple since there is a difference between [Calendar.add] or [Calendar.roll].
-     *
-     * @throws IllegalArgumentException if the amount is less than 1
-     * @param amount the number of months to roll the month forward
+     * Moves the date [months] later. They have to be 1 or more: see [minusMonths]. If the month is too short for the day, it is
+     * set to the last one of the month: 30 *Nissan* and a month is 29 *Iyar*.
      */
-    private fun forwardJewishMonth(amount: Int) {
-        require(amount >= 1) { "the amount of months to forward has to be greater than zero." }
-        for (i in 0 until amount) {
-            if (hebrewLocalDate.month == HebrewMonth.ELUL) {
-                setJewishMonth(HebrewMonth.TISHREI)
-                jewishYear = hebrewLocalDate.year + 1
-            } else if (
-                (!isJewishLeapYear && hebrewLocalDate.month == HebrewMonth.ADAR) ||
-                (isJewishLeapYear && hebrewLocalDate.month == HebrewMonth.ADAR_II)
-            ) setJewishMonth(HebrewMonth.NISSAN)
-            else setJewishMonth(hebrewLocalDate.month.nextMonth)
+    fun plusMonths(months: Int): JewishDate {
+        require(months >= 1) { "The number of months to add must be greater than zero. Use minusMonths to subtract months." }
+        var year = year
+        var month = month
+        repeat(months) {
+            when (month) {
+                HebrewMonth.ELUL -> { month = HebrewMonth.TISHREI; year++ }
+                getLastMonthOfJewishYear(year) -> month = HebrewMonth.NISSAN
+                else -> month = month.nextMonth
+            }
         }
+        setJewishDateInMonth(year, month)
+        return this
+    }
+
+    /** Moves the date [months] earlier. They have to be 1 or more. See [plusMonths]. */
+    fun minusMonths(months: Int): JewishDate {
+        require(months >= 1) { "The number of months to subtract must be greater than zero." }
+        var year = year
+        var month = month
+        repeat(months) {
+            when (month) {
+                HebrewMonth.TISHREI -> { month = HebrewMonth.ELUL; year-- }
+                HebrewMonth.NISSAN -> month = getLastMonthOfJewishYear(year)
+                else -> month = month.previousMonth
+            }
+        }
+        setJewishDateInMonth(year, month)
+        return this
     }
 
     /**
-     * Rolls the date back by 1 day. It modifies both the Gregorian and Jewish dates accordingly. The API does not
-     * currently offer the ability to forward more than one day at a time, or to forward by month or year. If such
-     * manipulation is required use the [java.util.Calendar] class [java.util.Calendar.add] or
-     * [java.util.Calendar.roll] methods in the following manner.
+     * Moves the date [years] later. They have to be 1 or more: see [minusYears]. If the day does not exist that year, it is set
+     * to the last one of the month, and *Adar II* to *Adar*.
      *
-     * <pre>
-     * `
-     * Calendar cal = jewishDate.getTime(); // get a java.util.Calendar representation of the JewishDate
-     * cal.add(Calendar.MONTH, -3); // subtract 3 Gregorian months
-     * jewishDate.setDate(cal); // set the updated calendar back to this class
-    ` *
-    </pre> *
-     *
-     * @see back
-     * @see java.util.Calendar.add
-     * @see java.util.Calendar.roll
+     * @param useAdarAlephForLeapYear whether *Adar* becomes *Adar I* in a leap year, rather than *Adar II*. It depends on the
+     * reason for moving the date, such as a *yahrzeit* or a *Bar Mitzvah*, and on the *minhag*.
      */
-    fun back(): JewishDate {
-        // Change Gregorian date
-        gregorianLocalDate = gregorianLocalDate.minus(1, DateTimeUnit.DAY)
-        // change Jewish date
-        hebrewLocalDate = if (hebrewLocalDate.dayOfMonth == 1) { // if first day of the Jewish month
-            // The day landed on is the last of the *previous* month, so its length has to be
-            // looked up for that month. `daysInJewishMonth` describes the month being left, and
-            // using it put a 30th on a 29-day month whenever a short month followed a long one.
-            when (hebrewLocalDate.month) {
-                HebrewMonth.NISSAN -> {
-                    val month = getLastMonthOfJewishYear(hebrewLocalDate.year)
-                    HebrewLocalDate(hebrewLocalDate.year, month, getDaysInJewishMonth(month, hebrewLocalDate.year))
-                }
-                HebrewMonth.TISHREI -> { // if Rosh Hashana
-                    val year = hebrewLocalDate.year - 1
-                    val month = hebrewLocalDate.month.previousMonth
-                    HebrewLocalDate(year, month, getDaysInJewishMonth(month, year))
-                }
-                else -> {
-                    val month = hebrewLocalDate.month.previousMonth
-                    HebrewLocalDate(hebrewLocalDate.year, month, getDaysInJewishMonth(month, hebrewLocalDate.year))
-                }
-            }
-        } else {
-            hebrewLocalDate.withDayOfMonth(hebrewLocalDate.dayOfMonth - 1)
-        }
+    fun plusYears(years: Int, useAdarAlephForLeapYear: Boolean): JewishDate {
+        require(years >= 1) { "The number of years to add has to be greater than zero. Use minusYears to subtract years." }
+        moveToYear(year + years, useAdarAlephForLeapYear)
         return this
     }
+
+    /** Moves the date [years] earlier. They have to be 1 or more. See [plusYears]. */
+    fun minusYears(years: Int, useAdarAlephForLeapYear: Boolean): JewishDate {
+        require(years >= 1) { "The number of years to subtract has to be greater than zero." }
+        moveToYear(year - years, useAdarAlephForLeapYear)
+        return this
+    }
+
+    private fun moveToYear(targetYear: Int, useAdarAlephForLeapYear: Boolean) {
+        val lastMonth = getLastMonthOfJewishYear(targetYear)
+        val month =
+            if (month == HebrewMonth.ADAR && !isJewishLeapYear && !useAdarAlephForLeapYear) lastMonth
+            else minOf(month, lastMonth)
+        setJewishDateInMonth(targetYear, month)
+    }
+
+    /** Moves the date [amount] days, months or years later. */
+    @Deprecated("Use plusDays, plusMonths or plusYears, as in KosherJava")
+    fun forward(field: DateTimeUnit, amount: Int): JewishDate = when (field) {
+        DateTimeUnit.DAY -> plusDays(amount)
+        DateTimeUnit.MONTH -> plusMonths(amount)
+        DateTimeUnit.YEAR -> plusYears(amount, useAdarAlephForLeapYear = true)
+        else -> throw IllegalArgumentException("Only DateTimeUnit.DAY, DateTimeUnit.MONTH and DateTimeUnit.YEAR are supported")
+    }
+
+    /** Moves the date a day earlier. */
+    @Deprecated("Use minusDays, as in KosherJava", ReplaceWith("minusDays(1)"))
+    fun back(): JewishDate = minusDays(1)
 
     /**
      * Indicates whether some other object is "equal to" this one.
@@ -533,8 +557,7 @@ open class JewishDate : Comparable<JewishDate> {
      */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is JewishDate) return false
-        return gregorianLocalDate == other.gregorianLocalDate
+        return other is JewishDate && this::class == other::class && absDate == other.absDate
     }
 
     /**
@@ -542,42 +565,43 @@ open class JewishDate : Comparable<JewishDate> {
      * date is "less than" (before) the date, greater than 0 if this date is "greater than" (after) the date, or 0 if
      * they are equal.
      */
-    override fun compareTo(other: JewishDate): Int = gregorianLocalDate.compareTo(other.gregorianLocalDate)
+    override fun compareTo(other: JewishDate): Int = absDate.compareTo(other.absDate)
 
     var jewishYear: Long
         /**
          * Returns the jewish year
          * */
-        get() = hebrewLocalDate.year
+        get() = year.toLong()
         /**
          * Sets the Jewish year.
          *
          * @param value
          * the Jewish year
          * @throws IllegalArgumentException
-         * (in the current implementation) if a year of < [HebrewLocalDate.STARTING_DATE_HEBREW]
-         * (Tishrei 1, 0002/Sep. 6, 1 AD in current implementation) is passed in. TODO
+         * if the date would be before [HebrewLocalDate.STARTING_DATE_HEBREW]. If the day does not exist that year, it is
+         * set to the last one of the month, and *Adar II* to *Adar*.
          */
-        set(value) { setJewishDate(value, hebrewLocalDate.month, hebrewLocalDate.dayOfMonth) }
+        set(value) {
+            require(value in 1..MAX_INT_YEAR) { "The year $value is not supported" }
+            moveToYear(value.toInt(), useAdarAlephForLeapYear = true)
+        }
 
     var jewishMonth: HebrewMonth
-        set(value) { setJewishDate(hebrewLocalDate.year, value, hebrewLocalDate.dayOfMonth) }
-        get() = hebrewLocalDate.month
+        set(value) { setJewishDateInMonth(year, value) }
+        get() = month
     /**
      * The Jewish day of month.
      */
     var jewishDayOfMonth: Int
-        get() = hebrewLocalDate.dayOfMonth
+        get() = day
         /**
          * Sets the jewish day of month.
          * @param dayOfMonth
          * the Jewish day of month
          * @throws IllegalArgumentException
-         * if the day of month is < 1 or > 30 is passed in.
-         * **Note:** If [jewishMonth] does not have [dayOfMonth] days in the current [jewishYear], this setter will
-         * correct the value instead of throwing an error.
+         * if [jewishMonth] does not have [dayOfMonth] days in the current [jewishYear].
          * */
-        set(dayOfMonth) { setJewishDate(hebrewLocalDate.year, hebrewLocalDate.month, dayOfMonth) }
+        set(dayOfMonth) { setJewishDate(year, month, dayOfMonth) }
 
     var gregorianYear
 
@@ -638,7 +662,7 @@ open class JewishDate : Comparable<JewishDate> {
      * if a month < 1 or > 12 (or 13 on a leap year) is passed in
      */
     fun setJewishMonth(month: HebrewMonth): JewishDate { //can't make this a setter because it has side effects and would cause a recursive StackOverflow
-        setJewishDate(hebrewLocalDate.year, month, hebrewLocalDate.dayOfMonth)
+        jewishMonth = month
         return this
     }
 
@@ -649,32 +673,20 @@ open class JewishDate : Comparable<JewishDate> {
      *
      * @see Object.clone
      */
-    /*public override fun clone(): Any {
-        var clone: JewishDate? = null
-        try {
-            clone = super.clone() as JewishDate
-        } catch (cnse: CloneNotSupportedException) {
-            // Required by the compiler. Should never be reached since we implement clone()
-        }
-        clone!!.setInternalGregorianDate(gregorianYear, gregorianMonth, gregorianDayOfMonth)
-        return clone
-    }*/
+    /** A copy of the date, with the time of its *molad*. */
+    open fun copy(): JewishDate = JewishDate(this)
+
     fun copy(
-        hebrewYear: Long = hebrewLocalDate.year,
-        month: HebrewMonth = hebrewLocalDate.month,
-        hebrewDayOfMonth: Int = hebrewLocalDate.dayOfMonth
+        hebrewYear: Long = jewishYear,
+        month: HebrewMonth = jewishMonth,
+        hebrewDayOfMonth: Int = jewishDayOfMonth
     ): JewishDate = JewishDate(hebrewYear, month, hebrewDayOfMonth)
 
     /**
      * Overrides [Object.hashCode].
      * @see Object.hashCode
      */
-    override fun hashCode(): Int {
-        var result = 17
-        result = 37 * result + this::class.hashCode() // needed or this and subclasses will return identical hash
-        result += 37 * result + gregorianLocalDate.hashCode()
-        return result
-    }
+    override fun hashCode(): Int = absDate
 
     companion object {
 
@@ -740,33 +752,6 @@ open class JewishDate : Comparable<JewishDate> {
         }
 
         /**
-         * Computes the absolute date from a Gregorian date. ND+ER
-         *
-         * @param year
-         * the Gregorian year
-         * @param month
-         * the Gregorian month. Unlike the Java Calendar where January has the value of 0,This expects a 1 for
-         * January
-         * @param dayOfMonth
-         * the day of the month (1st, 2nd, etc...)
-         * @return the absolute Gregorian day
-         */
-        private fun gregorianDateToAbsDate(date: LocalDate): Int {
-            val year: Int = date.year
-            val month: Int = date.month.number
-            val dayOfMonth: Int = date.day
-            var absDate = dayOfMonth
-            for (m in month - 1 downTo 1) {
-                absDate += getLastDayOfGregorianMonth(m, year) // days in prior months of the year
-            }
-            return (((absDate // days this year
-                    + (365 * (year - 1) // days in previous years ignoring leap days
-                    ) + ((year - 1) / 4)) // Julian leap days before this year
-                    - (year - 1) / 100 // minus prior century years
-                    + (year - 1) / 400)) // plus prior years divisible by 400
-        }
-
-        /**
          * Returns if the year is a Jewish leap year. Years 3, 6, 8, 11, 14, 17 and 19 in the 19 year cycle are leap years.
          *
          * @param year
@@ -786,6 +771,7 @@ open class JewishDate : Comparable<JewishDate> {
          * @return 12 on a non leap year or 13 on a leap year
          * @see isJewishLeapYear
          */
+        private fun getLastMonthOfJewishYear(year: Int): HebrewMonth = if (year.isJewishLeapYear) HebrewMonth.ADAR_II else HebrewMonth.ADAR
         private fun getLastMonthOfJewishYear(year: Long): HebrewMonth = if (year.isJewishLeapYear) HebrewMonth.ADAR_II else HebrewMonth.ADAR
 
         /**
@@ -861,6 +847,16 @@ open class JewishDate : Comparable<JewishDate> {
             }
         }
 
+        /** The number of months from the *molad tohu* to that of [month] in [year]. */
+        private fun monthsSinceMoladTohu(year: Int, month: HebrewMonth): Int {
+            val isLeapYear = year.isJewishLeapYear
+            val yearInCycle = (year - 1) % 19
+            return 235 * ((year - 1) / 19) + 12 * yearInCycle + (7 * yearInCycle + 1) / 19 +
+                (month.value + (if (isLeapYear) 6 else 5)) % (if (isLeapYear) 13 else 12)
+        }
+
+        private val DAYS_OF_WEEK = DayOfWeek.entries.toTypedArray()
+
         /**
          * Returns the number of chalakim (parts - 1080 to the hour) from the original hypothetical Molad Tohu to the year
          * and month passed in.
@@ -914,7 +910,7 @@ open class JewishDate : Comparable<JewishDate> {
          * chalakim < 0 or > 17. For larger a larger number of chalakim such as 793 (TaShTzaG) break the chalakim
          * into minutes (18 chalakim per minutes, so it would be 44 minutes and 1 chelek in the case of 793 (TaShTzaG).
          */
-        private fun validateJewishDate(
+        private fun validateMoladTime(
             hours: Int,
             minutes: Int,
             chalakim: Int
@@ -971,7 +967,14 @@ open class JewishDate : Comparable<JewishDate> {
          * the Jewish Year
          * @return the number of days for a given Jewish month
          */
-        internal fun getDaysInJewishMonth(month: HebrewMonth, year: Int): Int = getDaysInJewishMonth(month, year.toLong())
+        internal fun getDaysInJewishMonth(month: HebrewMonth, year: Int): Int = when (month) {
+            HebrewMonth.NISSAN, HebrewMonth.SIVAN, HebrewMonth.AV, HebrewMonth.TISHREI, HebrewMonth.SHEVAT -> 30
+            HebrewMonth.CHESHVAN -> if (year.isCheshvanLong) 30 else 29
+            HebrewMonth.KISLEV -> if (year.isKislevShort) 29 else 30
+            HebrewMonth.ADAR -> if (year.isJewishLeapYear) 30 else 29
+            else -> 29
+        }
+
         internal fun getDaysInJewishMonth(month: HebrewMonth, year: Long): Int = if (
             (
                     (month == HebrewMonth.IYAR) ||
@@ -986,15 +989,6 @@ open class JewishDate : Comparable<JewishDate> {
         ) 29 else 30
 
         /**
-         * Returns the number of days from the Jewish epoch from the number of chalakim from the epoch passed in.
-         *
-         * @param chalakim
-         * the number of chalakim since the beginning of Sunday prior to BaHaRaD
-         * @return the number of days from the Jewish epoch
-         */
-        private fun moladToAbsDate(chalakim: Long): Int = (chalakim / CHALAKIM_PER_DAY).toInt() + HebrewLocalDate.JEWISH_EPOCH
-
-        /**
          * returns the number of days from Rosh Hashana of the date passed in, to the full date passed in.
          *
          * @param year
@@ -1006,6 +1000,7 @@ open class JewishDate : Comparable<JewishDate> {
          * @return the number of days
          */
         fun getDaysSinceStartOfJewishYear(year: Long, month: HebrewMonth, dayOfMonth: Int): Int {
+            if (year in 1..MAX_INT_YEAR) return hebrewDayOfYear(year.toInt(), year.daysInJewishYear, month, dayOfMonth)
             var elapsedDays = dayOfMonth
             // Before Tishrei (from Nissan to Tishrei), add days in prior months
             if (month < HebrewMonth.TISHREI) {

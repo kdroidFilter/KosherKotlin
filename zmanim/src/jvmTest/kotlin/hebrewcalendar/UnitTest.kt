@@ -1,95 +1,28 @@
 package hebrewcalendar
 
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import kotlinx.datetime.toKotlinLocalDateTime
-import kotlinx.datetime.toLocalDateTime
-import org.junit.Assert
-import org.junit.Test
-import io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar
-import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewLocalDate
-import io.github.kdroidfilter.kosherkotlin.hebrewcalendar.HebrewMonth
+import io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar
+import io.github.kdroidfilter.kosherkotlin.metadata.ZmanAuthority
 import io.github.kdroidfilter.kosherkotlin.metadata.ZmanType
-import io.github.kdroidfilter.kosherkotlin.util.GeoLocation.Companion.rawOffset
-import java.util.Calendar
-import java.util.TimeZone
+import kotlinx.datetime.LocalDate
+import org.junit.Test
 
 class UnitTest {
     @Test
     fun fixedLocalChatzosWorksInAllRegions() {
         for (location in TestHelper.allLocations) {
-            println("Location: ${location.locationName}, timezone id: ${location.timeZone.id}")
-            val locationJ = com.kosherjava.zmanim.util.GeoLocation(
-                location.locationName,
-                location.latitude,
-                location.longitude,
-                location.elevation,
-                TimeZone.getTimeZone(location.timeZone.id)
-            )
-            Assert.assertEquals(locationJ.timeZone.rawOffset, location.timeZone.rawOffset)
-            val noElevation = com.kosherjava.zmanim.ComplexZmanimCalendar(
-                locationJ
-            ).also {
-                it.calendar = Calendar.getInstance().apply {
-                    set(Calendar.MONTH, Calendar.MARCH)
-                    set(Calendar.DAY_OF_MONTH, 1)
-                }
-            }
-            val elevation = com.kosherjava.zmanim.ComplexZmanimCalendar(locationJ)
-                .also {
-                    it.isUseElevation = true
-                    it.calendar = Calendar.getInstance().apply {
-                        set(Calendar.MONTH, Calendar.MARCH)
-                        set(Calendar.DAY_OF_MONTH, 1)
-                    }
-                }
-            val noElevationk = ComplexZmanimCalendar(location)
-            println("No elevation? ${noElevation.isUseElevation}, ${noElevationk.isUseElevation}")
-            val elevationk = ComplexZmanimCalendar(location).also { it.isUseElevation = true }
-            val cals = listOf(elevation, noElevation)
-            val jNoElevFixedLocalChatzos = noElevation.minchaGedola
-            val jElevFixedLocalChatzos = elevation.minchaGedola
-            val jNoElevMinchaGedola30 = noElevation.minchaGedola30Minutes
-            val jElevMinchaGedola30 = elevation.minchaGedola30Minutes
-            val jNoShaaZmanis = noElevation.shaahZmanisAlos16Point1ToTzais3Point7
-            val jShaaZmanis = elevation.shaahZmanisAlos16Point1ToTzais3Point7
-            println("noElevation.getMinchaGedola() = $jNoElevFixedLocalChatzos, elevation.getMinchaGedola() = $jElevFixedLocalChatzos")
-            println("noElevation.getMinchaGedola30() = $jNoElevMinchaGedola30, elevation.getMinchaGedola30() = $jElevMinchaGedola30")
-//            println("noElev.sunrise = ${noElevation.elevationAdjustedSunrise}, noElev.sunset = ${noElevation.elevationAdjustedSunset}")
-//            println("elev.sunrise = ${elevation.elevationAdjustedSunrise}, elev.sunset = ${elevation.elevationAdjustedSunset}")
-            println(
-                "noElev.minchaGedola30MinutesZmanis = ${
-                    com.kosherjava.zmanim.AstronomicalCalendar.getTimeOffset(
-                        noElevation.getChatzos(),
-                        noElevation.getShaahZmanisAlos16Point1ToTzais3Point7() / 2
-                    )
-                }, elev.minchaGedola30MinutesZmanis = ${
-                    com.kosherjava.zmanim.AstronomicalCalendar.getTimeOffset(
-                        elevation.getChatzos(),
-                        elevation.getShaahZmanisAlos16Point1ToTzais3Point7() / 2
-                    )
-                }"
-            )
-            println("jNoShaaZmanis = $jNoShaaZmanis, jShaaZmanis = $jShaaZmanis")
-            assert(jNoElevFixedLocalChatzos != null) { "Mincha gedolah failed for no elevation in $location" }
-            assert(jElevFixedLocalChatzos != null) { "Fixed local chatzos failed for elevation in $location" }
-            assert(noElevationk.fixedLocalChatzos.momentOfOccurrence != null) { "Fixed local chatzos failed for no elevation in $location" }
-            assert(elevationk.fixedLocalChatzos.momentOfOccurrence != null) { "Fixed local chatzos failed for elevation in $location" }
+            val noElevationk = ComprehensiveZmanimCalendar(location, LocalDate(2026, 3, 1))
+            val elevationk = ComprehensiveZmanimCalendar(location, LocalDate(2026, 3, 1)).also { it.isUseElevation = true }
+            assert(noElevationk.minchaGedolaGRA.momentOfOccurrence != null) { "Mincha gedolah failed for no elevation in $location" }
+            assert(elevationk.minchaGedolaGRA.momentOfOccurrence != null) { "Mincha gedolah failed for elevation in $location" }
+            assert(noElevationk.fixedLocalChatzosHayom.momentOfOccurrence != null) { "Fixed local chatzos failed for no elevation in $location" }
+            assert(elevationk.fixedLocalChatzosHayom.momentOfOccurrence != null) { "Fixed local chatzos failed for elevation in $location" }
         }
     }
 
     @Test
     fun alosIsNeverAfterSunrise() {
-        fun kotlinx.datetime.TimeZone.toJava() = java.util.TimeZone.getTimeZone(id)
-        fun io.github.kdroidfilter.kosherkotlin.util.GeoLocation.toJava() =
-            com.kosherjava.zmanim.util.GeoLocation(
-                locationName,
-                latitude,
-                longitude,
-                elevation,
-                timeZone.toJava()
-            )
+        // They define a start for the days without a sunrise
+        val polarAuthorities = listOf(ZmanAuthority.BEN_ISH_CHAI, ZmanAuthority.TESHUVOS_VEHANHAGOS)
 //        for (location in listOf(TestHelper.arcticNunavut)) {
 //            val elevation = com.kosherjava.zmanim.ComplexZmanimCalendar(location.toJava())
 //                .apply { isUseElevation = true }
@@ -183,12 +116,11 @@ class UnitTest {
 //            }
 //        }
         for (location in TestHelper.allLocations) {
-            val noElevation = ComplexZmanimCalendar(location)
-            val elevation = ComplexZmanimCalendar(location).also { it.isUseElevation = true }
+            val noElevation = ComprehensiveZmanimCalendar(location, LocalDate(2026, 3, 1))
+            val elevation = ComprehensiveZmanimCalendar(location, LocalDate(2026, 3, 1)).also { it.isUseElevation = true }
             val cals = listOf(elevation, noElevation)
-            println("Raw offset for ${location.locationName}: ${location.timeZone.rawOffset} - fixedLocalChatzos = ${cals.map { it.fixedLocalChatzos }}")
             val alos = cals.flatMap { it.allZmanim.filter { it.definition.type == ZmanType.ALOS } }
-            val sunrise = cals.flatMap { it.allZmanim.filter { it.definition.type == ZmanType.HANAITZ } }
+            val sunrise = cals.flatMap { it.allZmanim.filter { it.definition.type == ZmanType.HANAITZ && it.definition.calculationMethod !in polarAuthorities } }
             alos.forEach {
                 for (zman in sunrise) {
                     if (it.momentOfOccurrence != null && zman.momentOfOccurrence != null)

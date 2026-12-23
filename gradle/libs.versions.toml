@@ -10,7 +10,7 @@ compose = "1.13.0"
 # Material 3 ships on its own line; pinned to the build Nucleus links against.
 compose-material3 = "1.13.0"
 androidx-activityCompose = "1.13.1"
-zmanim = "2.5.0"
+zmanim = "3.1.0"
 dokka = "2.3.1"
 vanniktech-maven-publish = "0.37.0"
 android-compileSdk = "37"

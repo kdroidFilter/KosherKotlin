@@ -5,7 +5,7 @@ A practical, user-friendly guide to the high-level Zmanim APIs in KosherKotlin:
 - Zman: the sealed type returned for each item (either a moment in time or a duration).
 - ZmanDescriptionFormatter: human-friendly textual descriptions of how a zman was calculated.
 
-This guide complements the lower-level AstronomicalCalendar and the extended ComplexZmanimCalendar. It is multiplatform (Kotlin/JVM, Android, iOS, JS, WASM, etc.).
+This guide complements the lower-level AstronomicalCalendar and the extended ComprehensiveZmanimCalendar. It is multiplatform (Kotlin/JVM, Android, iOS, JS, WASM, etc.).
 
 If you only need a quick start, jump to Quick start and Common recipes.
 
@@ -36,7 +36,7 @@ API docs: https://kdroidfilter.github.io/KosherKotlin/
   - Provides convenience accessors for core zmanim and lists: allZmanim, allShaosZmaniyos.
 
 - io.github.kdroidfilter.kosherkotlin.Zman
-  - Sealed class modeling either a DateBased moment (Instant?) or a ValueBased duration (Duration).
+  - Sealed class modeling either a DateBased moment (Instant?) or a ValueBased duration (Duration?).
   - Carries a ZmanDefinition metadata that details the type and calculation method.
   - Comparable within their subtype and includes a simple .formatted(TimeZone) helper.
 
@@ -45,7 +45,7 @@ API docs: https://kdroidfilter.github.io/KosherKotlin/
   - Indicates main opinion/calculation used and optionally whether elevation affects the result.
 
 Also relevant:
-- io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar — an extension with many additional opinions and degree/offset variants.
+- io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar — an extension with many additional opinions and degree/offset variants.
 - io.github.kdroidfilter.kosherkotlin.metadata.* — metadata types attached to Zman: ZmanType, ZmanDefinition, ZmanCalculationMethod, ZmanAuthority, UsesElevation.
 
 
@@ -78,12 +78,12 @@ val location = io.github.kdroidfilter.kosherkotlin.util.GeoLocation(
 
 val zc = io.github.kdroidfilter.kosherkotlin.ZmanimCalendar(location)
 
-// Set the date (time component can be any value)
-val today = kotlinx.datetime.Clock.System.todayIn(tz)
-zc.localDateTime = kotlinx.datetime.LocalDateTime(today, kotlinx.datetime.LocalTime(12, 0))
+// Set the date
+val today = kotlin.time.Clock.System.todayIn(tz)
+zc.localDate = today
 
-val sunrise = zc.sunrise.momentOfOccurrence
-val sunset  = zc.sunset.momentOfOccurrence
+val sunrise = zc.sunrise
+val sunset  = zc.sunset
 
 println("Sunrise: ${sunrise?.toLocalDateTime(tz)?.time}")
 println("Sunset:  ${sunset?.toLocalDateTime(tz)?.time}")
@@ -106,11 +106,11 @@ zc.isUseElevation = true
 zc.candleLightingOffset = 18.0 // minutes before sea-level sunset
 ```
 
-- Need more opinions and variants? Consider ComplexZmanimCalendar:
+- Need more opinions and variants? Consider ComprehensiveZmanimCalendar:
 
 ```kotlin
-val czc = io.github.kdroidfilter.kosherkotlin.ComplexZmanimCalendar(location)
-czc.localDateTime = kotlinx.datetime.LocalDateTime(today, kotlinx.datetime.LocalTime(12, 0))
+val czc = io.github.kdroidfilter.kosherkotlin.ComprehensiveZmanimCalendar(location)
+czc.localDate = today
 val allExtended = czc.allZmanim // plus many more
 ```
 
@@ -118,15 +118,15 @@ val allExtended = czc.allZmanim // plus many more
 ## API highlights
 
 ZmanimCalendar (selected properties returning Zman):
-- alosHashachar, alos72
-- sunrise (DateBased)
-- chatzos (Sun transit)
-- sofZmanShmaGRA, sofZmanShmaMGA
-- sofZmanTfilaGRA, sofZmanTfilaMGA
-- minchaGedola, minchaKetana, plagHamincha
+- alos16Point1Degrees, alos72Minutes
+- sunrise, sunset (Instant?)
+- chatzosHayom (Sun transit), chatzosHalayla
+- sofZmanShmaGRA, sofZmanShmaMGA72Minutes
+- sofZmanTfilaGRA, sofZmanTfilaMGA72Minutes
+- minchaGedolaGRA, minchaKetanaGRA, plagHaminchaGRA
 - candleLighting (DateBased)
-- tzais, tzais72
-- shaahZmanisGra (ValueBased), shaahZmanisMGA (ValueBased)
+- tzaisGeonim8Point5Degrees, tzais72Minutes
+- shaahZmanisGRA (ValueBased), shaahZmanis72Minutes (ValueBased)
 - allZmanim: List<Zman.DateBased>
 - allShaosZmaniyos: List<Zman.ValueBased>
 
@@ -135,11 +135,11 @@ Important helpers:
 - getSofZmanTfila(startOfDay: Instant?, endOfDay: Instant?): Instant?
 - getMinchaGedola/MinchaKetana/PlagHamincha(startOfDay, endOfDay)
 - getShaahZmanisBasedZman(startOfDay, endOfDay, hours)
-- isAssurBemlacha(currentTime, tzais, inIsrael): Boolean — integrates JewishCalendar holiday logic.
+- isAssurBemelacha(currentTime, tzais, inIsrael): Boolean — integrates JewishCalendar holiday logic.
 
 Zman:
 - DateBased: holds momentOfOccurrence: Instant? and definition: ZmanDefinition
-- ValueBased: holds duration: Duration and definition: ZmanDefinition
+- ValueBased: holds duration: Duration? and definition: ZmanDefinition
 - formatted(TimeZone): String — quick-and-simple representation
 
 ZmanDescriptionFormatter:
@@ -169,17 +169,17 @@ zc.allShaosZmaniyos.forEach { z ->
 
 ```kotlin
 // Example: using dawn-to-dusk from alos72 to tzais72
-val szs = zc.getSofZmanShma(zc.alos72.momentOfOccurrence, zc.tzais72.momentOfOccurrence)
-val szt = zc.getSofZmanTfila(zc.alos72.momentOfOccurrence, zc.tzais72.momentOfOccurrence)
+val szs = zc.getSofZmanShma(zc.alos72Minutes.momentOfOccurrence, zc.tzais72Minutes.momentOfOccurrence)
+val szt = zc.getSofZmanTfila(zc.alos72Minutes.momentOfOccurrence, zc.tzais72Minutes.momentOfOccurrence)
 println("SZSh: ${szs?.toLocalDateTime(tz)?.time} | SZTf: ${szt?.toLocalDateTime(tz)?.time}")
 ```
 
 - Check melacha prohibition now (requires tzais for the day):
 
 ```kotlin
-val now = kotlinx.datetime.Clock.System.now()
-val tzais = zc.tzais.momentOfOccurrence ?: return@run
-val assur = zc.isAssurBemlacha(now, tzais, inIsrael = true)
+val now = kotlin.time.Clock.System.now()
+val tzais = zc.tzaisGeonim8Point5Degrees.momentOfOccurrence ?: return@run
+val assur = zc.isAssurBemelacha(now, tzais, inIsrael = true)
 println("Assur b'melacha now? $assur")
 ```
 
@@ -200,14 +200,14 @@ val sorted = zc.allZmanim.sorted() // DateBased compareTo handles nulls (nulls f
 
 ## Edge cases and correctness
 
-- Some days/locations yield no sunrise/sunset; expect null instants. ValueBased durations may return Long.MIN_VALUE when underlying sunrise/sunset are missing (handled within the class when computing Duration).
+- Some days/locations yield no sunrise/sunset; expect null instants. ValueBased durations are null too when the underlying sunrise/sunset are missing.
 - Comparing Zman across types: DateBased vs ValueBased sorting is only meaningful within the same subtype; mixing is undefined semantically for ordering.
 - ZmanDescriptionFormatter focuses on human-friendly text; for strict labeling in your own language, consider mapping ZmanDefinition to your localized strings.
 
 
 ## Performance tips
 
-- Reuse a single ZmanimCalendar instance and update only localDateTime for new dates.
+- Reuse a single ZmanimCalendar instance and update only localDate for new dates.
 - Reuse ZmanDescriptionFormatter across many calls rather than re-creating it.
 - Avoid repeated Instant→LocalDateTime conversions when rendering large lists; cache formatted strings if needed.
 
@@ -217,12 +217,12 @@ val sorted = zc.allZmanim.sorted() // DateBased compareTo handles nulls (nulls f
 - Why is a zman N/A? It likely did not occur due to latitude/date constraints. Confirm your location, time zone, and that you are accessing the correct property.
 - My displayed time looks wrong. Ensure you used the proper TimeZone when converting Instant to local time.
 - Which opinions does a result reflect? Inspect z.definition and use ZmanDescriptionFormatter.formatLongDescription(z) for details.
-- How do I get more variants (degrees, offsets, Israel-specific norms)? Use ComplexZmanimCalendar, which builds on ZmanimCalendar and adds many opinions.
+- How do I get more variants (degrees, offsets, Israel-specific norms)? Use ComprehensiveZmanimCalendar, which builds on ZmanimCalendar and adds many opinions.
 
 
 ## Where to go next
 
 - Explore API docs for io.github.kdroidfilter.kosherkotlin.ZmanimCalendar, Zman, and ZmanDescriptionFormatter.
-- See also: ComplexZmanimCalendar for extended options.
+- See also: ComprehensiveZmanimCalendar for extended options.
 - Pair with the Hebrew calendar utilities to display daily Jewish info: parsha, omer, yom tov names.
 - For the underlying sun computations, read the AstronomicalCalendar guide: zmanim/ASTRONOMICAL_CALENDAR.md
